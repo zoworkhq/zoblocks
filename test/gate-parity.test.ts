@@ -72,6 +72,14 @@ const NOT_A_GATE = new Set([
   // Nothing about the code is asserted, and publishing is `publish.yml`'s job.
   "Open or update the Version PR",
   "Push the Version branch when Actions may not open the PR",
+  // Website release operations depend on the CI event SHA and release
+  // boundary rather than ordinary local working-tree verification.
+  // Their underlying validation and planning logic has dedicated tests.
+  "Check committed version at the event SHA",
+  "Calculate from the latest website release boundary",
+  // Remote reconciliation additionally requires authoritative dev state,
+  // the expected plan fingerprint and explicit mutation authorization.
+  "Recheck dev and release boundary, then reconcile the stable PR",
 ]);
 
 /**
