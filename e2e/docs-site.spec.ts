@@ -1035,3 +1035,31 @@ test.describe("the design packs on Premium @a11y", () => {
     await expect(page.getByRole("heading", { name: "Licence" })).toBeVisible();
   });
 });
+
+test("website version stays consistent across themes and the docs navigation @a11y @reflow", async ({
+  page,
+  request,
+}) => {
+  const response = await request.get("/version.json");
+  expect(response.headers()["cache-control"]).toContain("no-store");
+  expect([200, 503]).toContain(response.status());
+  const identity = await response.json();
+  if (response.ok()) expect(identity.commitSha).toMatch(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/");
+    const footer = page.locator("footer").getByText(/MIT core · v\d+\.\d+\.\d+/);
+    await expect(footer).toBeVisible();
+    const version = (await footer.textContent())!.split(" · ")[1]!;
+    if (response.ok()) expect(version).toBe("v" + identity.version);
+    const header = page.locator("header").getByText(version, { exact: true });
+    await expect(header).toHaveText(version);
+    if ((page.viewportSize()?.width ?? 0) < 640) await expect(header).toBeHidden();
+    else await expect(header).toBeVisible();
+
+    await page.goto("/components/tabs");
+    await expect(page.getByRole("heading", { name: "Tabs", exact: true }).first()).toBeVisible();
+    await expect(footer).toHaveText("MIT core · " + version);
+  }
+});

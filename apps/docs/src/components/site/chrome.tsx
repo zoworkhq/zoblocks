@@ -10,6 +10,7 @@ import { SiteMenu } from "@/components/site/site-menu";
 import { ZOWORK_HREF } from "@/lib/zowork";
 import { NAV, isNavActive } from "@/lib/nav";
 import { ThemeToggle } from "@/components/site/theme-toggle";
+import { SITE_VERSION } from "@/lib/site-version";
 import { cn } from "@/lib/utils";
 
 export function ZoBlocksMark({ className = "h-4 w-7" }: { className?: string }) {
@@ -147,7 +148,7 @@ export function SiteHeader() {
             by&nbsp;<span className="zw-by-name font-semibold">Zowork</span>
           </a>
           <span className="numeric hidden rounded border border-rule px-1.5 py-0.5 text-[0.625rem] text-graphite-soft sm:inline">
-            v0.1.0
+            v{SITE_VERSION}
           </span>
         </div>
 
@@ -281,7 +282,7 @@ export function SiteFooter() {
             <p className="body-sm mt-3 text-graphite">
               Healthcare components typed to FHIR R4. Source you own, states you can trust.
             </p>
-            <p className="axis-label mt-4">MIT core · v0.1.0</p>
+            <p className="axis-label mt-4">MIT core · v{SITE_VERSION}</p>
 
             {/* A maker's stamp, not a sentence.
 

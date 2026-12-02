@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import nextConfig from "../apps/docs/next.config";
+import { nextConfig } from "../apps/docs/next.config";
 import { COLLECTION } from "../apps/docs/src/lib/market-collection";
 import {
   CONSOLE_ALSO,

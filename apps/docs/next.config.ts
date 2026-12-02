@@ -1,6 +1,58 @@
 import type { NextConfig } from "next";
+import { PHASE_PRODUCTION_BUILD } from "next/constants";
+import { execFileSync } from "node:child_process";
 
-const nextConfig: NextConfig = {
+export function resolveBuildCommit(cwd: string, env: NodeJS.ProcessEnv): string | undefined {
+  const production = env.VERCEL_ENV === "production";
+  const expected = [env.WEBSITE_BUILD_SHA, env.GITHUB_SHA, env.VERCEL_GIT_COMMIT_SHA].filter(
+    (sha): sha is string => sha !== undefined,
+  );
+  const required = production || env.WEBSITE_BUILD_SHA !== undefined;
+  if (production && expected.length === 0)
+    throw new Error("Production website builds require an expected full Git SHA.");
+  try {
+    const gitEnv = { ...process.env };
+    for (const key of Object.keys(gitEnv)) if (key.startsWith("GIT_")) delete gitEnv[key];
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd,
+        env: { ...gitEnv, GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" },
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      }).trim();
+    const actual = git("rev-parse", "--verify", "HEAD^{commit}");
+    const fullSha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+    if (!fullSha.test(actual) || expected.some((sha) => !fullSha.test(sha) || sha !== actual))
+      throw new Error("Expected website build SHA is malformed or disagrees with the checkout.");
+    if (git("status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"))
+      throw new Error(
+        "Website build identity requires a clean checkout, including generated tracked inputs.",
+      );
+    const indexFlags = git("ls-files", "-v", "--", ":(top)");
+    if (/^(?:[a-z]|S) /m.test(indexFlags))
+      throw new Error("Website build identity cannot verify hidden or sparse index entries.");
+    if (
+      git(
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard",
+        "--",
+        ":(top)apps/docs/src",
+        ":(top)registry",
+      )
+    )
+      throw new Error(
+        "Website build identity found ignored files in committed source directories.",
+      );
+    return actual;
+  } catch (error) {
+    if (required) throw error;
+    return undefined;
+  }
+}
+
+export const nextConfig: NextConfig = {
   reactStrictMode: true,
   /*
    * Two ways in, because the packages resolve differently.
@@ -103,4 +155,13 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default function config(phase: string): NextConfig {
+  const commitSha =
+    phase === PHASE_PRODUCTION_BUILD ? resolveBuildCommit(process.cwd(), process.env) : undefined;
+  return {
+    ...nextConfig,
+    env: { WEBSITE_EMBEDDED_BUILD_SHA: commitSha ?? "" },
+    experimental: { turbopackFileSystemCacheForBuild: false },
+    ...(commitSha ? { generateBuildId: async () => commitSha } : {}),
+  };
+}
