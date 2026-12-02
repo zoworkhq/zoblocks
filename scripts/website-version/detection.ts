@@ -9,13 +9,13 @@ import { analyzeWorkflowChange, type WorkflowImpact } from "./workflows";
  * Inputs are complete baseline/current snapshots keyed by repo-relative path.
  */
 export type ChangeStatus = "added" | "modified" | "deleted" | "renamed";
-export type ChangeClassification = "relevant" | "irrelevant" | "indeterminate";
+import type { ChangeClassification, FileSnapshot } from "./types";
+export type { ChangeClassification, FileSnapshot } from "./types";
 export interface ChangedPath {
   status: ChangeStatus;
   path: string;
   previousPath?: string;
 }
-export type FileSnapshot = Readonly<Record<string, string>>;
 export interface PathFinding {
   path: string;
   classification: ChangeClassification;

@@ -1,5 +1,5 @@
 import { parseDocument } from "yaml";
-import type { ChangeClassification, FileSnapshot } from "./detection";
+import type { ChangeClassification, FileSnapshot } from "./types";
 
 type RecordValue = Record<string, unknown>;
 

@@ -1,5 +1,5 @@
 import { parseAllDocuments } from "yaml";
-import type { ChangeClassification } from "./detection";
+import type { ChangeClassification } from "./types";
 import { isTestOnlyPackage } from "./dependency-filter";
 
 type RecordValue = Record<string, unknown>;

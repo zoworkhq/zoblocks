@@ -1,7 +1,8 @@
 import type { DetectionResult } from "./detection";
 import { getLegacyWebsiteOverride } from "./legacy-overrides";
 
-export type WebsiteBump = "none" | "patch" | "minor" | "major";
+import type { WebsiteBump } from "./types";
+export type { WebsiteBump } from "./types";
 export type CommitDisposition = "contributes" | "excluded" | "blocking";
 
 export interface WebsiteCommitRecord {

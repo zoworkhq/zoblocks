@@ -1,4 +1,4 @@
-import type { WebsiteBump } from "./classification";
+import type { WebsiteBump } from "./types";
 
 export type LegacyWebsiteOverride = {
   commit: string;
