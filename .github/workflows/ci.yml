@@ -4,9 +4,9 @@ name: CI
 #
 #   draft pull request    →  this workflow, static gates only
 #   ready for review      →  this workflow: every gate, then a preview deploy
+#   merge to dev          →  this workflow: every gate, then the
+#                            "Version packages" PR, if changesets are pending
 #   merge to main         →  this workflow: every gate, then the deploys
-#                            ...then the "Version packages" PR, if changesets
-#                            are pending
 #   a human clicks it     →  publish.yml, which is the only thing that reaches
 #                            npm
 #
@@ -17,16 +17,16 @@ name: CI
 
 on:
   push:
-    branches: [main]
-  # Changes reach main through pull requests only; branch protection refuses
-  # a direct push. The push trigger above is what runs on the merge commit.
+    branches: [dev, main]
+  # Changes reach dev and main through pull requests; branch protection
+  # refuses direct pushes. The push trigger above runs on each merge commit.
   #
   # `ready_for_review` is not in the default set of types. Without it, marking
   # a draft ready would re-run nothing, and the full gates would wait for the
   # next push. `converted_to_draft` is left out on purpose: it changes no code,
   # and the next push runs the draft tier anyway.
   pull_request:
-    branches: [main]
+    branches: [dev, main]
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
@@ -56,7 +56,7 @@ jobs:
   # before every push. It takes minutes, and it does not keep a 16-core runner
   # busy with coverage and three browser engines for work nobody is reviewing
   # yet. Every other event gets the full set: a ready pull request, the merge
-  # commit on main, and each push to a ready pull request.
+  # commits on dev and main, and each push to a ready pull request.
   gates:
     name: Verify
     uses: ./.github/workflows/verify.yml
@@ -355,7 +355,7 @@ jobs:
   version:
     name: Version packages
     needs: [gates]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Serialised across runs, and never cancelled: two merges in quick
@@ -438,7 +438,7 @@ jobs:
       - name: Push the Version branch when Actions may not open the PR
         if: steps.changesets.outcome == 'failure'
         env:
-          BRANCH: changeset-release/main
+          BRANCH: changeset-release/dev
         run: |
           set -euo pipefail
 
@@ -479,7 +479,7 @@ jobs:
               commit --no-verify -m "chore(release): version packages"
           git push --force origin "$BRANCH"
 
-          compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${BRANCH}?expand=1"
+          compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/dev...${BRANCH}?expand=1"
           {
             echo "### The Version PR is ready to open"
             echo

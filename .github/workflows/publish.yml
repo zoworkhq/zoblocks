@@ -2,17 +2,16 @@ name: Publish to npm
 
 # The only thing in this repository that reaches npm, and nothing triggers it.
 #
-# Publishing used to be a side effect of merging: `release.yml` ran on every
-# push to main and published whenever the commit happened to be a "Version
-# packages" merge. That works right up until the day you want the version PR
-# merged and the release held — and by then the decision has already been made
-# for you, by a merge button.
+# Publishing is now independent of merging. The Version packages PR targets
+# dev, and merging it does not publish anything. A human explicitly starts
+# this workflow when they decide the npm release is ready.
 #
 #   Actions → Publish to npm → Run workflow
 #
-# The versions it publishes are whatever is in the manifests on the branch you
-# pick, so the normal sequence is unchanged: land a changeset, let CI open the
-# "Version packages" PR, review the bumps, merge it — and then come here.
+# The versions it publishes are whatever is in the manifests on the `dev`
+# branch. The normal sequence is: land a changeset, let CI open the
+# "Version packages" PR against dev, review the bumps, merge it — and then
+# come here and run this workflow from dev.
 #
 # Defaults to a real publish, because that is what the button says. Pick
 # `dry-run` from the Mode dropdown to rehearse: every gate, every tarball, and
@@ -33,7 +32,7 @@ on:
       skip-checks:
         description: >-
           Skip the verification suite. Only when this exact commit is already
-          green on main — the tarball check still runs either way.
+          green on dev — the tarball check still runs either way.
         type: boolean
         default: false
 
@@ -89,8 +88,13 @@ jobs:
     # `pnpm install`. Nothing here is a hand-authored commit.
     env:
       HUSKY: 0
-
     steps:
+      - name: Require dev branch
+        if: github.ref != 'refs/heads/dev'
+        run: |
+          echo "::error::This workflow must be run from the dev branch."
+          exit 1
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `changeset publish` creates a git tag per published package, and
