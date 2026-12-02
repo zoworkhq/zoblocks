@@ -9,14 +9,15 @@ reported success, and published the wrong code. CI has no checkout to get wrong.
 
 ## What runs when
 
-| Trigger              | Workflow         | Effect                                                          |
-| -------------------- | ---------------- | --------------------------------------------------------------- |
-| Draft PR             | `ci.yml`         | Static checks only (the `pnpm verify --fast` set)               |
-| PR ready for review  | `ci.yml`         | Every check, then a preview deployment                          |
-| Merge to `main`      | `ci.yml`         | Checks, then production deploys, then the "Version packages" PR |
-| Merge the version PR | —                | Nothing ships. The bumps land on `main` and wait.               |
-| Manual               | `publish.yml`    | Publishes to npm                                                |
-| Manual               | `hq-indexes.yml` | Applies hq's MongoDB indexes                                    |
+| Trigger              | Workflow         | Effect                                            |
+| -------------------- | ---------------- | ------------------------------------------------- |
+| Draft PR             | `ci.yml`         | Static checks only (the `pnpm verify --fast` set) |
+| PR ready for review  | `ci.yml`         | Every check, then a preview deployment            |
+| Merge to `dev`       | `ci.yml`         | Checks, then the "Version packages" PR            |
+| Merge to `main`      | `ci.yml`         | Checks, then production deploys                   |
+| Merge the version PR | —                | Nothing ships. The bumps land on `dev` and wait.  |
+| Manual from `dev`    | `publish.yml`    | Publishes to npm                                  |
+| Manual               | `hq-indexes.yml` | Applies hq's MongoDB indexes                      |
 
 The gate set itself lives in `verify.yml`, a reusable workflow that `ci.yml` and
 `publish.yml` both call. It used to be written out twice — `ci.yml` ran it on
@@ -274,12 +275,13 @@ first. In order:
    repository secret.
 2. **Version PR.** Either tick _Settings → Actions → General → Allow GitHub
    Actions to create and approve pull requests_, or open the PR by hand from the
-   `changeset-release/main` branch the version job pushes. Check every package
-   reads `0.2.0` (`fhir` included) before merging.
-3. **Merge it, then publish.** Merging only lands the bumps. Run **Actions →
-   Publish to npm → Run workflow** to ship all 27 packages — with provenance
-   only once the repository rename above has landed. A `dry-run` first tells you
-   exactly which versions the registry does not have yet.
+   `changeset-release/dev` branch the version job pushes. Check every package
+   reads `0.2.0` (`fhir` included) before merging into `dev`.
+3. **Merge it, then publish.** Merging only lands the bumps on `dev`. Run
+   **Actions → Publish to npm → Run workflow** from the `dev` branch to ship
+   all 27 packages — with provenance only once the repository rename above has
+   landed. A `dry-run` first tells you exactly which versions the registry does
+   not have yet.
 4. **Check.** `npm view @zoblocks/cli version` and
    `npx @zoblocks/cli@latest add pulse-loader` in an empty project.
 5. **Switch to OIDC.** For each package on npmjs.com, add a trusted publisher:

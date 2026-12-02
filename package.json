@@ -49,6 +49,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && turbo run typecheck",
     "verify": "bash scripts/verify.sh",
+    "website-version": "tsx scripts/website-version/cli.ts",
     "version-packages": "changeset version"
   },
   "devDependencies": {
@@ -102,6 +103,7 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.67.0",
     "vitest": "^4.1.12",
+    "yaml": "^2.9.0",
     "zod": "^3.24.1"
   },
   "pnpm": {
@@ -116,7 +118,9 @@
       "undici@>=8.0.0 <8.12.2": ">=8.12.2",
       "ip-address@<=10.7.3": ">=10.7.4",
       "brace-expansion@>=4.0.0 <5.0.12": ">=5.0.12",
-      "basic-ftp@<=6.2.0": ">=6.2.1",
+      "basic-ftp@<6.2.4": "6.2.4",
+      "eslint>cross-spawn@>=7.0.0 <7.1.0": "7.1.0",
+      "selenium-webdriver>ws@>=8.0.0 <8.23.0": "8.23.0",
       "source-map-js@>=1.0.0 <1.2.2": ">=1.2.2",
       "@vue/server-renderer@<3.5.42": ">=3.5.42",
       "prosemirror-view@<1.42.3": ">=1.42.3",

@@ -4,9 +4,9 @@ name: CI
 #
 #   draft pull request    →  this workflow, static gates only
 #   ready for review      →  this workflow: every gate, then a preview deploy
+#   merge to dev          →  this workflow: every gate, then the
+#                            "Version packages" PR, if changesets are pending
 #   merge to main         →  this workflow: every gate, then the deploys
-#                            ...then the "Version packages" PR, if changesets
-#                            are pending
 #   a human clicks it     →  publish.yml, which is the only thing that reaches
 #                            npm
 #
@@ -17,16 +17,16 @@ name: CI
 
 on:
   push:
-    branches: [main]
-  # Changes reach main through pull requests only; branch protection refuses
-  # a direct push. The push trigger above is what runs on the merge commit.
+    branches: [dev, main]
+  # Changes reach dev and main through pull requests; branch protection
+  # refuses direct pushes. The push trigger above runs on each merge commit.
   #
   # `ready_for_review` is not in the default set of types. Without it, marking
   # a draft ready would re-run nothing, and the full gates would wait for the
   # next push. `converted_to_draft` is left out on purpose: it changes no code,
   # and the next push runs the draft tier anyway.
   pull_request:
-    branches: [main]
+    branches: [dev, main]
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
@@ -56,7 +56,7 @@ jobs:
   # before every push. It takes minutes, and it does not keep a 16-core runner
   # busy with coverage and three browser engines for work nobody is reviewing
   # yet. Every other event gets the full set: a ready pull request, the merge
-  # commit on main, and each push to a ready pull request.
+  # commits on dev and main, and each push to a ready pull request.
   gates:
     name: Verify
     uses: ./.github/workflows/verify.yml
@@ -64,6 +64,28 @@ jobs:
       tier: ${{ github.event.pull_request.draft && 'fast' || 'full' }}
     permissions:
       contents: read
+
+  # Diagnostic only. Production authorization requires separately verified evidence.
+  website-promotion-diagnostics:
+    name: Website promotion version diagnostics
+    if: github.event.pull_request.base.ref == 'main' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+      - name: Check committed version at the event SHA
+        run: pnpm --silent exec tsx scripts/website-version/validate-production.ts --target "$GITHUB_SHA" --format json
 
   # ---------------------------------------------------------------------------
   # Deployment
@@ -98,6 +120,8 @@ jobs:
 
       - name: Deploy
         id: deploy
+        env:
+          WEBSITE_BUILD_SHA: ${{ github.sha }}
         uses: ./.github/actions/vercel-deploy
         with:
           project-id: ${{ env.VERCEL_PROJECT_ID_DOCS }}
@@ -337,6 +361,129 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
+  # Website version calculation is read-only and follows the shared CI gates.
+  # It runs only on a dev push and always reports a structured plan.
+  website-version-plan:
+    name: Plan website version
+    needs: [gates]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.plan.outputs.status }}
+      fingerprint: ${{ steps.plan.outputs.fingerprint }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Calculate from the latest website release boundary
+        id: plan
+        env:
+          WEBSITE_VERSION_REMOTE_MUTATIONS: ${{ vars.WEBSITE_VERSION_REMOTE_MUTATIONS }}
+        run: |
+          set +e
+          pnpm --silent exec tsx scripts/website-version/prepare.ts plan \
+            --target "$GITHUB_SHA" > "$RUNNER_TEMP/website-version-plan.json"
+          result=$?
+          set -e
+
+          cat "$RUNNER_TEMP/website-version-plan.json"
+          {
+            echo
+            echo "### Website version plan"
+            echo
+            cat "$RUNNER_TEMP/website-version-plan.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          status=$(jq -r '.status // "blocked"' "$RUNNER_TEMP/website-version-plan.json" 2>/dev/null || echo blocked)
+          if [[ "$result" -ne 0 || "$status" != "ready" ]]; then
+            echo "status=blocked" >> "$GITHUB_OUTPUT"
+            if [[ "$WEBSITE_VERSION_REMOTE_MUTATIONS" == "enabled" ]]; then
+              echo "::error::Website version preparation is blocked while remote preparation was requested. Read the structured diagnostics above."
+              exit 1
+            fi
+            echo "::warning::Website version preparation is blocked. No PR reconciliation will run; read the structured diagnostics above."
+            exit 0
+          fi
+          fingerprint=$(jq -r '.plan.fingerprint' "$RUNNER_TEMP/website-version-plan.json")
+          if [[ ! "$fingerprint" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Website version plan did not produce a valid fingerprint."
+            exit 1
+          fi
+          action=$(jq -r '.plan.action // ""' "$RUNNER_TEMP/website-version-plan.json")
+          echo "status=ready" >> "$GITHUB_OUTPUT"
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          if [[ "$WEBSITE_VERSION_REMOTE_MUTATIONS" == "enabled" ]]; then
+            if [[ "$action" == "current" ]]; then
+              echo "::notice::No website version change is needed. Remote PR reconciliation remains disabled until Phase 4D production provenance validation is approved."
+              exit 0
+            fi
+            echo "::error::Remote website version mutations are disabled in version-controlled code until Phase 4D production deployment provenance validation is implemented and approved."
+            exit 1
+          fi
+
+  # Remote mutation is fail-closed until Phase 4D production provenance is
+  # implemented and approved. The administrator variable alone is insufficient.
+  website-version-remote:
+    name: Reconcile website version PR
+    needs: [gates, website-version-plan]
+    # Keep the version-controlled false gate until Phase 4D adds provenance validation.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && needs.website-version-plan.outputs.status == 'ready' && vars.WEBSITE_VERSION_REMOTE_MUTATIONS == 'enabled' && false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: website-version-preparation
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup
+        with:
+          turbo-cache: "false"
+
+      - name: Recheck dev and release boundary, then reconcile the stable PR
+        env:
+          WEBSITE_VERSION_REMOTE_MUTATIONS: ${{ vars.WEBSITE_VERSION_REMOTE_MUTATIONS }}
+          RELEASE_PAT: ${{ secrets.RELEASE_PAT }}
+          EXPECTED_FINGERPRINT: ${{ needs.website-version-plan.outputs.fingerprint }}
+        run: |
+          set +e
+          pnpm --silent exec tsx scripts/website-version/prepare.ts reconcile \
+            --target "$GITHUB_SHA" \
+            --expected-fingerprint "$EXPECTED_FINGERPRINT" \
+            > "$RUNNER_TEMP/website-version-reconciliation.json"
+          result=$?
+          set -e
+
+          cat "$RUNNER_TEMP/website-version-reconciliation.json"
+          {
+            echo
+            echo "### Website version PR reconciliation"
+            echo
+            cat "$RUNNER_TEMP/website-version-reconciliation.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$result" -ne 0 ]]; then
+            echo "::error::Website version PR reconciliation failed. Read the structured diagnostics above."
+            exit "$result"
+          fi
+
   # Versioning — and only versioning.
   #
   # This was `release.yml`, a third workflow that started on every push and
@@ -355,7 +502,7 @@ jobs:
   version:
     name: Version packages
     needs: [gates]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Serialised across runs, and never cancelled: two merges in quick
@@ -438,7 +585,7 @@ jobs:
       - name: Push the Version branch when Actions may not open the PR
         if: steps.changesets.outcome == 'failure'
         env:
-          BRANCH: changeset-release/main
+          BRANCH: changeset-release/dev
         run: |
           set -euo pipefail
 
@@ -479,7 +626,7 @@ jobs:
               commit --no-verify -m "chore(release): version packages"
           git push --force origin "$BRANCH"
 
-          compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${BRANCH}?expand=1"
+          compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/dev...${BRANCH}?expand=1"
           {
             echo "### The Version PR is ready to open"
             echo
