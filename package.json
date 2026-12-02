@@ -49,6 +49,7 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && turbo run typecheck",
     "verify": "bash scripts/verify.sh",
+    "website-version": "tsx scripts/website-version/cli.ts",
     "version-packages": "changeset version"
   },
   "devDependencies": {
@@ -102,6 +103,7 @@
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.67.0",
     "vitest": "^4.1.12",
+    "yaml": "^2.9.0",
     "zod": "^3.24.1"
   },
   "pnpm": {
