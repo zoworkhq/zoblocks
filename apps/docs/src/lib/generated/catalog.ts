@@ -735,6 +735,147 @@ export const CATALOG: ComponentDoc[] = [
     }
   },
   {
+    "name": "advanced-filter",
+    "title": "Advanced Filter",
+    "tier": "free",
+    "status": "experimental",
+    "since": "0.0.0",
+    "layer": "clinical",
+    "distribution": "registry",
+    "summary": "A two-level And/Or rule editor that builds a filter and hands it to the host to apply.",
+    "description": "Edits a draft filter of rules grouped on two levels, checks each rule, and emits the finished rule tree on Apply. It never runs the filter: the host evaluates it and decides how restricted records are handled.",
+    "rationale": "A filter that quietly drops or mismatches records is a safety problem, not a styling one. This editor keeps the draft apart from the applied filter, so nothing in the list changes until Apply, and it says in words when a rule is incomplete or invalid instead of applying half a rule. It does not evaluate rows, fetch, or decide what a restricted record means. That stays with the host, which is why DataGrid renders the predicate but never composes one.",
+    "categories": [
+      "Clinical"
+    ],
+    "fhir": [],
+    "states": [
+      "Empty starter row",
+      "Incomplete rule, Apply unavailable",
+      "Valid draft, Apply available",
+      "Nested rows inside a group",
+      "Invalid value, error stated under the field",
+      "Applied filter, editor reopened clean",
+      "Cancel with edits, discard guard"
+    ],
+    "props": [
+      {
+        "name": "fields",
+        "type": "FilterField[]",
+        "description": "The columns a person can filter on.",
+        "required": true
+      },
+      {
+        "name": "onApply",
+        "type": "(tree: FilterTree) => void",
+        "description": "Called with the finished tree when the person presses Apply. Nothing else changes the grid.",
+        "required": true
+      },
+      {
+        "name": "applied",
+        "type": "FilterTree | null",
+        "description": "The filter currently applied to the grid, or null when there is none.",
+        "required": false,
+        "default": "null"
+      },
+      {
+        "name": "labels",
+        "type": "Partial<AdvancedFilterLabels>",
+        "description": "Words the editor shows. Any key you leave out keeps its English default.",
+        "required": false
+      },
+      {
+        "name": "onCancel",
+        "type": "(() => void)",
+        "description": "Called when the person closes the editor without applying.",
+        "required": false
+      }
+    ],
+    "extendsType": "React.HTMLAttributes<HTMLDivElement>",
+    "exports": [
+      {
+        "name": "AdvancedFilter",
+        "props": [
+          {
+            "name": "fields",
+            "type": "FilterField[]",
+            "description": "The columns a person can filter on.",
+            "required": true
+          },
+          {
+            "name": "onApply",
+            "type": "(tree: FilterTree) => void",
+            "description": "Called with the finished tree when the person presses Apply. Nothing else changes the grid.",
+            "required": true
+          },
+          {
+            "name": "applied",
+            "type": "FilterTree | null",
+            "description": "The filter currently applied to the grid, or null when there is none.",
+            "required": false,
+            "default": "null"
+          },
+          {
+            "name": "labels",
+            "type": "Partial<AdvancedFilterLabels>",
+            "description": "Words the editor shows. Any key you leave out keeps its English default.",
+            "required": false
+          },
+          {
+            "name": "onCancel",
+            "type": "(() => void)",
+            "description": "Called when the person closes the editor without applying.",
+            "required": false
+          }
+        ],
+        "extendsType": "React.HTMLAttributes<HTMLDivElement>"
+      }
+    ],
+    "usage": "import { AdvancedFilter } from \"@/components/zoblocks/advanced-filter\";\n\n<AdvancedFilter fields={fields} value={applied} onApply={setApplied} />",
+    "guidance": {
+      "use": [
+        "Letting a person combine several conditions with And and Or on a list the host filters.",
+        "When the host, not the component, owns the query and the rules about restricted records.",
+        "When the grid must not change until the person presses Apply. The editor keeps a draft and emits a tree only then."
+      ],
+      "avoid": [
+        "A single one-column filter. A plain control on the column is lighter.",
+        "Evaluating or fetching rows in the component. It emits a rule tree and the host applies it."
+      ]
+    },
+    "accessibility": [
+      {
+        "label": "Apply is unavailable, not disabled",
+        "detail": "Apply uses aria-disabled so it stays focusable, and the reason is stated: Complete the condition to apply. A disabled button would give a keyboard user no way to find out why."
+      },
+      {
+        "label": "Every control has a name",
+        "detail": "Field, operator and value each have an accessible name, and the delete button is named Remove condition with no row number, so the name does not change when a row moves."
+      },
+      {
+        "label": "Errors are text, not colour",
+        "detail": "A value that fails validation, such as a score above 27 or an end date before the start, is stated in words under its field."
+      },
+      {
+        "label": "Keyboard",
+        "detail": "Ctrl or Cmd with Enter applies. Escape closes an open picker first, and otherwise cancels, asking before it discards edits. Focus moves to the first control on open and returns to the trigger on close."
+      }
+    ],
+    "limitations": [
+      "Two levels only. A group holds rules, and a group cannot hold another group.",
+      "It emits a rule tree and does not evaluate it. The host runs the filter and handles restricted records.",
+      "No drag to reorder and no AI-drafted rules. The AI row, if shown, is a disabled placeholder."
+    ],
+    "related": [
+      "data-grid"
+    ],
+    "dependencies": [
+      "clsx",
+      "tailwind-merge"
+    ],
+    "install": "npx @zoblocks/cli add advanced-filter"
+  },
+  {
     "name": "allergy-chip",
     "title": "Allergy Chip",
     "tier": "free",
@@ -6573,6 +6714,7 @@ export const CATALOG: ComponentDoc[] = [
       "Strings are English and not routed through @zoblocks/intl — true of every registry component today."
     ],
     "related": [
+      "advanced-filter",
       "chart-context-menu",
       "result-value",
       "risk-indicator",
@@ -6981,7 +7123,7 @@ export const CATALOG: ComponentDoc[] = [
       },
       {
         "name": "variant",
-        "type": "'picker' | 'field' | 'calendar' | 'range' | 'multiple' | 'date-range' | 'birth-date' | 'time' | 'session' | 'time-range' | 'slots' | 'scheduler' | 'recurrence' | 'series' | 'group' | 'readout'",
+        "type": "'field' | 'picker' | 'calendar' | 'range' | 'multiple' | 'date-range' | 'birth-date' | 'time' | 'session' | 'time-range' | 'slots' | 'scheduler' | 'recurrence' | 'series' | 'group' | 'readout'",
         "description": "Which of the sixteen temporal controls to render. Defaults to the date field. A month grid. `range` is two clicks, `multiple` is a capped set. A span of days: two typeable ends, a two-month panel, named periods. A date of birth, with its own precision and absence handling. A time of day, with optional organisation presets. A start, an end and a derived duration that may cross midnight. A start time, an end time, and a derived length. A grid of bookable times. Provider, date and slot, resolved together. A recurrence rule, expressed in words and emitted as RRULE. A recurring series with its conflicts resolved one occurrence at a time. A recurring group with capacity, facilitators and a room. The read-only record rendering. Not an input.",
         "required": false
       }
@@ -7004,7 +7146,7 @@ export const CATALOG: ComponentDoc[] = [
           },
           {
             "name": "variant",
-            "type": "'picker' | 'field' | 'calendar' | 'range' | 'multiple' | 'date-range' | 'birth-date' | 'time' | 'session' | 'time-range' | 'slots' | 'scheduler' | 'recurrence' | 'series' | 'group' | 'readout'",
+            "type": "'field' | 'picker' | 'calendar' | 'range' | 'multiple' | 'date-range' | 'birth-date' | 'time' | 'session' | 'time-range' | 'slots' | 'scheduler' | 'recurrence' | 'series' | 'group' | 'readout'",
             "description": "Which of the sixteen temporal controls to render. Defaults to the date field. A month grid. `range` is two clicks, `multiple` is a capped set. A span of days: two typeable ends, a two-month panel, named periods. A date of birth, with its own precision and absence handling. A time of day, with optional organisation presets. A start, an end and a derived duration that may cross midnight. A start time, an end time, and a derived length. A grid of bookable times. Provider, date and slot, resolved together. A recurrence rule, expressed in words and emitted as RRULE. A recurring series with its conflicts resolved one occurrence at a time. A recurring group with capacity, facilitators and a room. The read-only record rendering. Not an input.",
             "required": false
           }
