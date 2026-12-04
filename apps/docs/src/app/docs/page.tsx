@@ -51,6 +51,7 @@ const TOC = [
   { id: "install", label: "Add to a React app" },
   { id: "new-project", label: "Start a new project" },
   { id: "styles", label: "Choose a style" },
+  { id: "framework-support", label: "Framework support" },
   { id: "other-frameworks", label: "Vue, Angular, Svelte, HTML" },
   { id: "npm-components", label: "Components from npm" },
   { id: "cli", label: "CLI commands" },
@@ -684,6 +685,79 @@ export default function DocsPage() {
                 },
               ]}
             />
+          </DocSection>
+
+          {/* ---------------------------------------- framework support */}
+          <DocSection
+            id="framework-support"
+            title="Framework support"
+            intro={
+              <p>
+                The bridge packages declare the compatibility ranges below. Automated tests and
+                dated setup checks are listed separately: a peer dependency range is not a claim
+                that every combination has been independently tested.
+              </p>
+            }
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[42rem] border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-rule-strong">
+                    <th className="py-3 pr-4 font-semibold text-ink">Host</th>
+                    <th className="py-3 pr-4 font-semibold text-ink">Declared peer support</th>
+                    <th className="py-3 pr-4 font-semibold text-ink">Automated verification</th>
+                    <th className="py-3 font-semibold text-ink">SSR setup verification</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-rule">
+                  <tr>
+                    <th className="py-4 pr-4 align-top font-semibold text-ink">Ant Design 6</th>
+                    <td className="py-4 pr-4 align-top text-graphite">
+                      React ^18.2 or ^19; antd ^6.0; Node 20.11+
+                    </td>
+                    <td className="py-4 pr-4 align-top text-graphite">
+                      Mapping, bridge and provider tests. Cross-host Vite and Playwright coverage
+                      uses React 19.2.8 and Ant Design 6.6.0.
+                    </td>
+                    <td className="py-4 align-top text-graphite">
+                      App Router and Pages Router manually checked on 28 September 2026 with Next.js
+                      16.3 and Ant Design 6.6.
+                    </td>
+                  </tr>
+                  <tr>
+                    <th className="py-4 pr-4 align-top font-semibold text-ink">Material UI 9</th>
+                    <td className="py-4 pr-4 align-top text-graphite">
+                      React ^18.2 or ^19; @mui/material ^9.0; Node 20.11+
+                    </td>
+                    <td className="py-4 pr-4 align-top text-graphite">
+                      Mapping, bridge and provider tests. Cross-host Vite and Playwright coverage
+                      uses React 19.2.8 and MUI 9.3.1.
+                    </td>
+                    <td className="py-4 align-top text-graphite">
+                      App Router and Pages Router manually checked on 28 September 2026 with Next.js
+                      16.3 and MUI 9.4.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mt-5 space-y-2 text-sm leading-relaxed text-graphite">
+              <p>
+                <strong className="text-ink">React 18:</strong> included in the declared peer
+                dependency range, but the bridge integration fixtures currently run on React 19.
+                React 18 bridge integration has not been independently verified.
+              </p>
+              <p>
+                <strong className="text-ink">Next.js:</strong> the App Router and Pages Router
+                setups have dated manual SSR verification. These checks are not automated SSR or
+                hydration tests.
+              </p>
+              <p>
+                <strong className="text-ink">Vite:</strong> the shared host smoke app exercises both
+                bridges under Vite 8 and React 19.
+              </p>
+            </div>
           </DocSection>
 
           {/* ---------------------------------------- other frameworks */}

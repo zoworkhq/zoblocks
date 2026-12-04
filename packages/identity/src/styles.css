@@ -58,18 +58,15 @@
   --zb-identity-fill-subtle: var(--zb-bg-subtle, var(--ant-color-fill-quaternary, #f8fafc));
 
   /* ---- status -------------------------------------------------------- */
-  --zb-identity-critical: var(--zb-status-critical, var(--ant-color-error, #b4423a));
-  --zb-identity-critical-bg: var(--zb-status-critical-bg, var(--ant-color-error-bg, #fbeceb));
-  --zb-identity-critical-border: var(
-    --zb-status-critical-border,
-    var(--ant-color-error-border, #e8b5b0)
-  );
-  --zb-identity-warn: var(--zb-status-high, var(--ant-color-warning, #b7791f));
-  --zb-identity-warn-bg: var(--zb-status-high-bg, var(--ant-color-warning-bg, #fbf3e0));
-  --zb-identity-warn-border: var(--zb-status-high-border, var(--ant-color-warning-border, #e4c98a));
-  --zb-identity-ok: var(--zb-status-normal, var(--ant-color-success, #1f8f5f));
-  --zb-identity-ok-bg: var(--zb-status-normal-bg, var(--ant-color-success-bg, #e6f6ee));
-  --zb-identity-ok-border: var(--zb-status-normal-border, var(--ant-color-success-border, #a9dcc3));
+  --zb-identity-critical: var(--zb-status-critical, #b4423a);
+  --zb-identity-critical-bg: var(--zb-status-critical-bg, #fbeceb);
+  --zb-identity-critical-border: var(--zb-status-critical-border, #e8b5b0);
+  --zb-identity-warn: var(--zb-status-high, #b7791f);
+  --zb-identity-warn-bg: var(--zb-status-high-bg, #fbf3e0);
+  --zb-identity-warn-border: var(--zb-status-high-border, #e4c98a);
+  --zb-identity-ok: var(--zb-status-normal, #1f8f5f);
+  --zb-identity-ok-bg: var(--zb-status-normal-bg, #e6f6ee);
+  --zb-identity-ok-border: var(--zb-status-normal-border, #a9dcc3);
   --zb-identity-accent: var(--zb-accent, var(--ant-color-primary, #059478));
   /* Text on an accent fill. Never a literal white: dark themes lift the accent
      to a luminous tone, and white on it measured 1.5:1. */

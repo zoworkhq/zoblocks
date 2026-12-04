@@ -113,9 +113,9 @@ failures, and the first of them was catching real defects on the day it landed.
 **Costs.** The surface is now an API with semver obligations, and 282 tokens is
 a large surface to have promised. The manifest must be regenerated whenever a
 stylesheet changes, which is one more generated file in every relevant diff.
-The `bridgeable` rule is conservative: 17 clinical tokens already fall through
-to antd's semantic colours in CSS, which the manifest records and this ADR does
-not resolve — see the open question below.
+Before the clinical fallback decision was resolved, 19 component-token
+declarations across `copilot`, `identity`, and `tabs` fell through to antd's
+semantic colours. Those fallbacks have now been removed.
 
 **Rejected: an adapter layer with one component implementation per framework.**
 The abstraction degrades to the intersection of every supported library, which
@@ -128,9 +128,11 @@ antd alone; a second framework only strengthens it.
 convention, and the convention had seven live defects in it — including in
 `tabs`, the component most often held up as the reference implementation.
 
-**Open.** Sixteen tokens are marked unbridgeable while their CSS chain still
-falls through to antd's `colorError` / `colorWarning` / `colorSuccess`. For a
-tab badge that is defensible; as a general rule it is not. The count is pinned
-by a test so it cannot grow while the question is open. Resolving it requires a
-product decision about whether a host framework may tint a clinical signal at
-all, which is listed for management approval rather than settled here.
+**Resolved.** Clinical status and identity signals must remain independent of
+host-framework semantic colours. Ant Design's `colorError`, `colorWarning`, and
+`colorSuccess` must not tint clinical tokens; the same restriction applies to
+MUI and other host frameworks. Clinical component tokens retain their
+`--zb-status-*` semantic references and validated literal fallbacks. Their
+`bridgeable: false` classification remains unchanged. The CSS fallback chains
+in `copilot`, `identity`, and `tabs` have been updated, and the generated token
+surface records no host-framework fallbacks for these declarations.

@@ -15,6 +15,7 @@ overrides:
   ip-address@<=10.7.3: '>=10.7.4'
   brace-expansion@>=4.0.0 <5.0.12: '>=5.0.12'
   basic-ftp@<=6.2.0: '>=6.2.1'
+  cross-spawn@<7.1.0: '>=7.1.0 <8'
   source-map-js@>=1.0.0 <1.2.2: '>=1.2.2'
   '@vue/server-renderer@<3.5.42': '>=3.5.42'
   prosemirror-view@<1.42.3: '>=1.42.3'
@@ -3779,8 +3780,8 @@ packages:
     resolution: {integrity: sha512-kWWXztvZ5SBQV+eRgKFeh8q5sLuZY2+8WUIzlxWVTg+oGwY14qylx1KbKzHd8P6ZYkAg0xyIDU9JMHhyJMZ1jw==}
     engines: {node: '>=10'}
 
-  chromedriver@158.0.0:
-    resolution: {integrity: sha512-JATTHrwH8KluyjW2mGnShg6psaKD5C3u0lyB946jlMrj82WZO0WoFbpTE8pS6Wp3Qrpkj2ZfzUG6wUrpiN2EPQ==}
+  chromedriver@158.0.1:
+    resolution: {integrity: sha512-ukvmKkxI0q4jYBDcrV5OL+TKxjiTNEiBVUKkMmZeiTFsox+Adqs0qnfNuFFV57g+Rz+1iTb1CHR8sVc+U8MFYw==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -3889,8 +3890,8 @@ packages:
       typescript:
         optional: true
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   css-tree@3.2.1:
@@ -5971,7 +5972,7 @@ snapshots:
     dependencies:
       '@axe-core/webdriverjs': 4.12.1(selenium-webdriver@4.44.0)
       axe-core: 4.12.1
-      chromedriver: 158.0.0
+      chromedriver: 158.0.1
       colors: 1.4.0
       commander: 9.5.0
       dotenv: 17.4.2
@@ -8091,7 +8092,7 @@ snapshots:
 
   char-regex@1.0.2: {}
 
-  chromedriver@158.0.0:
+  chromedriver@158.0.1:
     dependencies:
       '@testim/chrome-version': 1.1.4
       adm-zip: 0.6.1
@@ -8205,7 +8206,7 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -8418,7 +8419,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.9
       ajv: 6.15.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2

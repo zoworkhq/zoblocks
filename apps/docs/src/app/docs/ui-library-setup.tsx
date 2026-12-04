@@ -293,6 +293,13 @@ export function AntdSetup() {
         </a>
         , with the bridge added. Pick your framework:
       </p>
+      <p className={note}>
+        See the{" "}
+        <a href="/docs#framework-support" className={link}>
+          framework support matrix
+        </a>{" "}
+        for declared versions and verification coverage.
+      </p>
       <DocTabs
         label="React framework"
         tabs={[
@@ -361,6 +368,13 @@ export function MuiSetup() {
           Material UI&rsquo;s own guide
         </a>
         , with the bridge added. Pick your framework:
+      </p>
+      <p className={note}>
+        See the{" "}
+        <a href="/docs#framework-support" className={link}>
+          framework support matrix
+        </a>{" "}
+        for declared versions and verification coverage.
       </p>
       <DocTabs
         label="React framework"

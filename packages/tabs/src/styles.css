@@ -62,16 +62,13 @@
   --zb-tabs-badge-bg-selected: var(--zb-tabs-accent-subtle);
   --zb-tabs-badge-fg-selected: var(--zb-tabs-accent-fg);
 
-  --zb-tabs-critical: var(--zb-status-critical, var(--ant-color-error, #b91c1c));
-  --zb-tabs-critical-bg: var(--zb-status-critical-bg, var(--ant-color-error-bg, #fef2f2));
-  --zb-tabs-critical-border: var(
-    --zb-status-critical-border,
-    var(--ant-color-error-border, #fecaca)
-  );
-  --zb-tabs-high: var(--zb-status-high, var(--ant-color-warning, #b45309));
-  --zb-tabs-high-bg: var(--zb-status-high-bg, var(--ant-color-warning-bg, #fffbeb));
-  --zb-tabs-high-border: var(--zb-status-high-border, var(--ant-color-warning-border, #fde68a));
-  --zb-tabs-normal: var(--zb-status-normal, var(--ant-color-success, #15803d));
+  --zb-tabs-critical: var(--zb-status-critical, #b91c1c);
+  --zb-tabs-critical-bg: var(--zb-status-critical-bg, #fef2f2);
+  --zb-tabs-critical-border: var(--zb-status-critical-border, #fecaca);
+  --zb-tabs-high: var(--zb-status-high, #b45309);
+  --zb-tabs-high-bg: var(--zb-status-high-bg, #fffbeb);
+  --zb-tabs-high-border: var(--zb-status-high-border, #fde68a);
+  --zb-tabs-normal: var(--zb-status-normal, #15803d);
 
   --zb-tabs-focus: var(--zb-focus-ring, var(--ant-color-primary, #059478));
 

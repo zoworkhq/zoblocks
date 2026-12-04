@@ -28,9 +28,9 @@
   --zb-copilot-ink: var(--zb-text, var(--ant-color-text, rgb(0 0 0 / 0.88)));
   --zb-copilot-muted: var(--zb-text-muted, var(--ant-color-text-secondary, rgb(0 0 0 / 0.65)));
   --zb-copilot-accent: var(--zb-accent, var(--ant-color-primary, #1677ff));
-  --zb-copilot-warn: var(--zb-status-high, var(--ant-color-warning, #faad14));
-  --zb-copilot-bad: var(--zb-status-critical, var(--ant-color-error, #ff4d4f));
-  --zb-copilot-ok: var(--zb-status-normal, var(--ant-color-success, #52c41a));
+  --zb-copilot-warn: var(--zb-status-high, #faad14);
+  --zb-copilot-bad: var(--zb-status-critical, #ff4d4f);
+  --zb-copilot-ok: var(--zb-status-normal, #52c41a);
   --zb-copilot-shadow: var(--ant-box-shadow-secondary, 0 6px 16px 0 rgb(0 0 0 / 0.08));
 
   position: fixed;

@@ -708,7 +708,7 @@
 
 .pro .pbentoHosts {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1rem;
   margin: 0;
   padding: 0;
@@ -785,11 +785,7 @@
   letter-spacing: 0.055em;
   text-transform: uppercase;
 }
-/* Bootstrap: flatter, chunkier, no shadow. */
-.pro .pbentoHosts > li[data-host="bs"] .pbentoHostBtn {
-  padding: 0.4375rem 0.875rem;
-  font-weight: 400;
-}
+
 /* ZoBlocks: the quiet one. */
 .pro .pbentoHosts > li[data-host="zb"] .pbentoHostBtn {
   border-radius: 0.4375rem;
@@ -982,13 +978,12 @@
   }
 
   /*
-   * The host cards, under the pointer.
-   *
-   * Each lifts and deepens the shadow its own framework would use: Ant's tight
-   * offset, MUI's two-layer elevation, and nothing at all for Bootstrap and
-   * ZoBlocks, which do not do elevation on a primary button. The effect is the
-   * difference being demonstrated rather than decoration on top of it.
-   */
+ * The host cards, under the pointer.
+ *
+ * Each lifts and deepens the shadow its own framework would use: Ant's tight
+ * offset, MUI's two-layer elevation, and ZoBlocks' quieter treatment. The
+ * effect is the difference being demonstrated rather than decoration on top.
+ */
   .pro .pbentoHosts > li,
   .pro .pbentoHostBtn {
     transition:
@@ -1008,8 +1003,7 @@
       0 2px 4px -1px rgb(0 0 0 / 0.2),
       0 4px 5px 0 rgb(0 0 0 / 0.14);
   }
-  .pro .pbentoHosts > li[data-host="zb"]:hover .pbentoHostBtn,
-  .pro .pbentoHosts > li[data-host="bs"]:hover .pbentoHostBtn {
+  .pro .pbentoHosts > li[data-host="zb"]:hover .pbentoHostBtn {
     filter: brightness(1.06);
   }
 

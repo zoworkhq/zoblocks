@@ -7,7 +7,6 @@ import { Figma, ShoppingBag, SlidersHorizontal, Users } from "lucide-react";
 import { CONSOLE_ALSO, CONSOLE_TILES } from "@/lib/premium";
 import {
   AntDesignMark,
-  BootstrapMark,
   MaterialUiMark,
   ZoBlocksLanguageMark,
 } from "@/components/site/framework-marks";
@@ -231,18 +230,13 @@ const WORKLIST = [
  * Where the anchor step lands in each host's own vocabulary, and each host's
  * own mark.
  *
- * The marks come from `framework-marks.tsx`, which already carries them for
- * the component pages' language switcher along with their provenance: Ant
- * Design's is the project's own MIT glyph, Bootstrap's is redrawn from the
- * published mark, and MUI's is a stand-in that has to be replaced with the
- * official asset before this ships publicly. None is recoloured to the
- * ZoBlocks palette — a logo tinted to suit its host is no longer the logo.
+ * None is recoloured to the ZoBlocks palette — a logo tinted to suit its host
+ * is no longer the logo.
  */
 const HOSTS = [
   { id: "zb", host: "ZoBlocks", token: "--zb-accent", Mark: ZoBlocksLanguageMark },
   { id: "antd", host: "Ant Design", token: "colorPrimary", Mark: AntDesignMark },
   { id: "mui", host: "MUI", token: "palette.primary.main", Mark: MaterialUiMark },
-  { id: "bs", host: "Bootstrap", token: "--bs-primary", Mark: BootstrapMark },
 ] as const;
 
 /**
@@ -541,7 +535,7 @@ export function ProConsole() {
               {CONSOLE_TILES.hosts}
             </h3>
             <p className="pbentoWhat">
-              The same value under four house styles, and the library imports none of them.
+              The same value under three house styles, and the library imports none of them.
             </p>
           </header>
           <ul className="pbentoHosts" key={`hosts-${applied.seed}`}>
@@ -556,7 +550,7 @@ export function ProConsole() {
                   {host}
                 </span>
                 {/* A picture of that host's primary action. The shape is the
-                    information — label and colour are identical in all four. */}
+                    information — label and colour are identical in all three. */}
                 <span aria-hidden="true" className="pbentoHostBtn">
                   New note
                 </span>

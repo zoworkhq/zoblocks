@@ -113,6 +113,29 @@ test.describe("the Premium page @a11y", () => {
     }
   });
 
+  test("the Framework bridges tile shows exactly the three supported hosts", async ({ page }) => {
+    await page.goto("/premium");
+
+    const tile = page.locator(".pbentoTile--hosts");
+    await expect(tile.getByRole("heading", { name: "Framework bridges" })).toBeVisible();
+
+    const hosts = tile.locator(".pbentoHosts > li");
+    await expect(hosts).toHaveCount(3);
+
+    await expect(hosts.nth(0)).toContainText("ZoBlocks");
+    await expect(hosts.nth(0).locator("code")).toHaveText("--zb-accent");
+
+    await expect(hosts.nth(1)).toContainText("Ant Design");
+    await expect(hosts.nth(1).locator("code")).toHaveText("colorPrimary");
+
+    await expect(hosts.nth(2)).toContainText("MUI");
+    await expect(hosts.nth(2).locator("code")).toHaveText("palette.primary.main");
+
+    await expect(tile).toContainText(
+      "The same value under three house styles, and the library imports none of them.",
+    );
+  });
+
   /**
    * The console computes its own numbers.
    *

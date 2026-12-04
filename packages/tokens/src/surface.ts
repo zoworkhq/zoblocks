@@ -13,11 +13,11 @@
  * change, because customers style against these names. The manifest is
  * committed so that change shows up as a reviewable diff.
  *
- * 363 tokens across 32 components:
+ * 365 tokens across 32 components:
  *
  *   switch          55
- *   tabs            44
- *   banner          40
+ *   tabs            45
+ *   banner          41
  *   accordion       29
  *   datetime        27
  *   badge           16
@@ -48,7 +48,7 @@
  *   prov             1
  *   risk             1
  *
- * `bridgeable: false` (91 tokens) marks the ones resolving to clinical
+ * `bridgeable: false` (93 tokens) marks the ones resolving to clinical
  * status or an identity flag. A host framework's `colorError` is not our
  * `status.critical`: ours carries a validated contrast floor and a 60° hue
  * separation from `status.low`, so the direction of an abnormal result
@@ -872,9 +872,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-critical",
-    "frameworks": [
-      "--ant-color-error"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -884,9 +882,17 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-critical-bg",
-    "frameworks": [
-      "--ant-color-error-bg"
-    ],
+    "frameworks": [],
+    "fallback": true,
+    "bridgeable": false
+  },
+  {
+    "name": "--zb-identity-critical-border",
+    "component": "banner",
+    "source": "packages/identity/src/styles.css",
+    "kind": "color",
+    "semantic": "--zb-status-critical-border",
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1038,9 +1044,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-normal",
-    "frameworks": [
-      "--ant-color-success"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1050,9 +1054,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-normal-bg",
-    "frameworks": [
-      "--ant-color-success-bg"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1062,9 +1064,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-normal-border",
-    "frameworks": [
-      "--ant-color-success-border"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1138,9 +1138,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high",
-    "frameworks": [
-      "--ant-color-warning"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1150,9 +1148,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high-bg",
-    "frameworks": [
-      "--ant-color-warning-bg"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1162,9 +1158,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/identity/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high-border",
-    "frameworks": [
-      "--ant-color-warning-border"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1323,9 +1317,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/copilot/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-critical",
-    "frameworks": [
-      "--ant-color-error"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1359,9 +1351,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/copilot/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-normal",
-    "frameworks": [
-      "--ant-color-success"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -1416,9 +1406,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/copilot/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high",
-    "frameworks": [
-      "--ant-color-warning"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -3286,9 +3274,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/tabs/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-critical",
-    "frameworks": [
-      "--ant-color-error"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -3298,9 +3284,17 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/tabs/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-critical-bg",
-    "frameworks": [
-      "--ant-color-error-bg"
-    ],
+    "frameworks": [],
+    "fallback": true,
+    "bridgeable": false
+  },
+  {
+    "name": "--zb-tabs-critical-border",
+    "component": "tabs",
+    "source": "packages/tabs/src/styles.css",
+    "kind": "color",
+    "semantic": "--zb-status-critical-border",
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -3411,9 +3405,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/tabs/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high",
-    "frameworks": [
-      "--ant-color-warning"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -3423,9 +3415,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/tabs/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high-bg",
-    "frameworks": [
-      "--ant-color-warning-bg"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -3435,9 +3425,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/tabs/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-high-border",
-    "frameworks": [
-      "--ant-color-warning-border"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -3485,9 +3473,7 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "source": "packages/tabs/src/styles.css",
     "kind": "color",
     "semantic": "--zb-status-normal",
-    "frameworks": [
-      "--ant-color-success"
-    ],
+    "frameworks": [],
     "fallback": true,
     "bridgeable": false
   },
@@ -4118,6 +4104,7 @@ export const NOT_BRIDGEABLE: readonly string[] = [
   "--zb-banner-restricted-border",
   "--zb-identity-critical",
   "--zb-identity-critical-bg",
+  "--zb-identity-critical-border",
   "--zb-identity-deceased",
   "--zb-identity-ok",
   "--zb-identity-ok-bg",
@@ -4166,6 +4153,7 @@ export const NOT_BRIDGEABLE: readonly string[] = [
   "--zb-switch-until-fg",
   "--zb-tabs-critical",
   "--zb-tabs-critical-bg",
+  "--zb-tabs-critical-border",
   "--zb-tabs-high",
   "--zb-tabs-high-bg",
   "--zb-tabs-high-border",

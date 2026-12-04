@@ -117,6 +117,7 @@
       "ip-address@<=10.7.3": ">=10.7.4",
       "brace-expansion@>=4.0.0 <5.0.12": ">=5.0.12",
       "basic-ftp@<=6.2.0": ">=6.2.1",
+      "cross-spawn@<7.1.0": ">=7.1.0 <8",
       "source-map-js@>=1.0.0 <1.2.2": ">=1.2.2",
       "@vue/server-renderer@<3.5.42": ">=3.5.42",
       "prosemirror-view@<1.42.3": ">=1.42.3",
