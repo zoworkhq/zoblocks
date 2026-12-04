@@ -14,7 +14,7 @@ overrides:
   undici@>=8.0.0 <8.12.2: '>=8.12.2'
   ip-address@<=10.7.3: '>=10.7.4'
   brace-expansion@>=4.0.0 <5.0.12: '>=5.0.12'
-  basic-ftp@<=6.2.0: '>=6.2.1'
+  basic-ftp@<=6.2.3: '>=6.2.4'
   source-map-js@>=1.0.0 <1.2.2: '>=1.2.2'
   '@vue/server-renderer@<3.5.42': '>=3.5.42'
   prosemirror-view@<1.42.3: '>=1.42.3'
@@ -25,9 +25,10 @@ overrides:
   follow-redirects@>=1.16.0 <=1.16.1: '>=1.16.2 <2'
   '@vitest/mocker@>=2.1.0-beta.7 <4.1.12': '>=4.1.12'
   '@vitest/mocker@>=4.1.11 <4.1.12': '>=4.1.12'
+  ws@>=8.0.0 <8.23.0: '>=8.23.0 <9'
+  cross-spawn@>=7.0.0 <7.1.0: '>=7.1.0 <8'
   zod@<4.6.6: '>=4.6.6'
-  minimatch@>=7.0.0 <11.0.1: '>=11.0.1'
-  basic-ftp@<=6.2.3: '>=6.2.4'
+  minimatch@>=7.0.0 <11.0.8: '>=11.0.8 <12'
   next@>=16.3.0 <=16.4.4: '>=16.4.5'
   next@>=16.2.0 <=16.4.4: '>=16.4.5'
 
@@ -259,7 +260,7 @@ importers:
         specifier: ^7.4.0
         version: 7.5.0(socks@2.8.10)
       next:
-        specifier: '>=16.4.5'
+        specifier: ~16.4.5
         version: 16.4.6(@babel/core@7.29.7)(@playwright/test@1.62.1)(@types/node@22.20.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: ^19.0.0
@@ -386,7 +387,7 @@ importers:
         specifier: ^11.15.0
         version: 11.18.2(@emotion/is-prop-valid@1.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       next:
-        specifier: '>=16.4.5'
+        specifier: ~16.4.5
         version: 16.4.6(@babel/core@7.29.7)(@playwright/test@1.62.1)(@types/node@22.20.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: ^19.0.0
@@ -459,7 +460,7 @@ importers:
         specifier: ^7.4.0
         version: 7.5.0(socks@2.8.10)
       next:
-        specifier: '>=16.4.5'
+        specifier: ~16.4.5
         version: 16.4.6(@babel/core@7.29.7)(@playwright/test@1.62.1)(@types/node@22.20.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react:
         specifier: ^19.0.0
@@ -3779,8 +3780,8 @@ packages:
     resolution: {integrity: sha512-kWWXztvZ5SBQV+eRgKFeh8q5sLuZY2+8WUIzlxWVTg+oGwY14qylx1KbKzHd8P6ZYkAg0xyIDU9JMHhyJMZ1jw==}
     engines: {node: '>=10'}
 
-  chromedriver@158.0.0:
-    resolution: {integrity: sha512-JATTHrwH8KluyjW2mGnShg6psaKD5C3u0lyB946jlMrj82WZO0WoFbpTE8pS6Wp3Qrpkj2ZfzUG6wUrpiN2EPQ==}
+  chromedriver@158.0.2:
+    resolution: {integrity: sha512-6pcV2CWytCkh65zCe+v6fATrS5OoGHoYAh1CsRvxdrHp9TqxYkSgoBPPzUGMTkXTJlL6iscmr7G+NR+gmXvFWg==}
     engines: {node: '>=22'}
     hasBin: true
 
@@ -3889,8 +3890,8 @@ packages:
       typescript:
         optional: true
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   css-tree@3.2.1:
@@ -5771,8 +5772,8 @@ packages:
     resolution: {integrity: sha512-42AtmgqjV+X1VpdOfyTGOYRi0/zsoLqtXQckTmqTeybT+BDIbM/Guxo7x3pE2vtpr1ok6xRqM9OpBe+Jyoqyww==}
     engines: {node: '>=18'}
 
-  ws@8.21.1:
-    resolution: {integrity: sha512-+0NTnW77fFN/DjQi6k/Sq/Yvk4Sgajw7urW8V+asjXnRgDs9gyGkdb7EzgfhA4goXsRIZKE28fzIXBHEzhuiWw==}
+  ws@8.23.1:
+    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -5971,7 +5972,7 @@ snapshots:
     dependencies:
       '@axe-core/webdriverjs': 4.12.1(selenium-webdriver@4.44.0)
       axe-core: 4.12.1
-      chromedriver: 158.0.0
+      chromedriver: 158.0.2
       colors: 1.4.0
       commander: 9.5.0
       dotenv: 17.4.2
@@ -8091,7 +8092,7 @@ snapshots:
 
   char-regex@1.0.2: {}
 
-  chromedriver@158.0.0:
+  chromedriver@158.0.2:
     dependencies:
       '@testim/chrome-version': 1.1.4
       adm-zip: 0.6.1
@@ -8205,7 +8206,7 @@ snapshots:
     optionalDependencies:
       typescript: 5.9.3
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -8418,7 +8419,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.9
       ajv: 6.15.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
@@ -9585,7 +9586,7 @@ snapshots:
       '@bazel/runfiles': 6.5.0
       jszip: 3.10.1
       tmp: 0.2.7
-      ws: 8.21.1
+      ws: 8.23.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -10048,7 +10049,7 @@ snapshots:
       string-width: 7.2.0
       strip-ansi: 7.2.0
 
-  ws@8.21.1: {}
+  ws@8.23.1: {}
 
   xml-name-validator@5.0.0: {}
 

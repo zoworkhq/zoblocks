@@ -338,3 +338,14 @@ export function themeCacheHeaders(): Record<string, string> {
     "X-Content-Type-Options": "nosniff",
   };
 }
+
+/**
+ * Cache headers for an immutable, version-pinned JSON manifest.
+ */
+export function themeManifestHeaders(): Record<string, string> {
+  return {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "public, max-age=31536000, immutable",
+    "X-Content-Type-Options": "nosniff",
+  };
+}

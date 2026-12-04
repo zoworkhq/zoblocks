@@ -15,6 +15,7 @@ import {
   VALIDATOR_VERSION,
   emitThemeCss,
   themeCacheHeaders,
+  themeManifestHeaders,
   themeHref,
 } from "../src/index";
 import { publishedTheme } from "./fixture";
@@ -397,6 +398,14 @@ describe("cache headers", () => {
     expect(headers["Cache-Control"]).toContain("immutable");
     expect(headers["Cache-Control"]).toContain("max-age=31536000");
     expect(headers["Content-Type"]).toBe("text/css; charset=utf-8");
+    expect(headers["X-Content-Type-Options"]).toBe("nosniff");
+  });
+
+  it("uses the JSON content type for manifest responses", () => {
+    const headers = themeManifestHeaders();
+    expect(headers["Cache-Control"]).toContain("immutable");
+    expect(headers["Cache-Control"]).toContain("max-age=31536000");
+    expect(headers["Content-Type"]).toBe("application/json; charset=utf-8");
     expect(headers["X-Content-Type-Options"]).toBe("nosniff");
   });
 });

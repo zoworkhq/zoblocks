@@ -33,6 +33,10 @@ async function resolve(orgSlug: string, file: string) {
   if (!found) return undefined;
   const { organisation: org, theme, version } = found;
 
+  if (theme.liveVersion == null || version.version > theme.liveVersion) {
+    return undefined;
+  }
+
   const document = {
     id: theme._id.toHexString(),
     orgId: org._id.toHexString(),
@@ -41,7 +45,7 @@ async function resolve(orgSlug: string, file: string) {
     version: version.version,
     status: "published" as const,
     tokens: version.tokens,
-    assets: emptyAssets(),
+    assets: version.assets ?? emptyAssets(),
     validation: version.validation,
     audit: {
       createdBy: theme.createdBy.toHexString(),
@@ -105,6 +109,23 @@ describe("what is refused", () => {
   it("refuses a draft — only a published version is ever served", async () => {
     const auth = await actingAs(await seedOrg("Northwind", "northwind"));
     await createTheme(auth, { name: "Clinical", brandColour: "#1d63c9" });
+    expect(await resolve("northwind", "clinical@1.css")).toBeUndefined();
+  });
+
+  it("refuses a version whose snapshot exists but is not live", async () => {
+    const auth = await actingAs(await seedOrg("Northwind", "northwind"));
+    const { id } = await createTheme(auth, {
+      name: "Clinical",
+      brandColour: "#1d63c9",
+    });
+
+    await publishTheme(auth, await tokens(), id);
+
+    // Simulate a partial publish: the immutable snapshot was inserted,
+    // but the theme's live pointer was not advanced.
+    await auth.data.themes.updateOne({ _id: id }, { $set: { liveVersion: null } });
+
+    expect(await auth.data.versions.findOne({ themeId: id, version: 1 })).toBeDefined();
     expect(await resolve("northwind", "clinical@1.css")).toBeUndefined();
   });
 

@@ -46,8 +46,16 @@ export function ActionForm({
   footer?: React.ReactNode;
   quiet?: boolean;
 }) {
+  const submitting = useRef(false);
+
   const [state, formAction, pending] = useActionState(
-    async (_previous: ActionResult | null, form: FormData) => action(form),
+    async (_previous: ActionResult | null, form: FormData) => {
+      try {
+        return await action(form);
+      } finally {
+        submitting.current = false;
+      }
+    },
     null,
   );
 
@@ -103,7 +111,18 @@ export function ActionForm({
   }, [state]);
 
   return (
-    <form action={formAction} className={className}>
+    <form
+      action={formAction}
+      className={className}
+      onSubmit={(event) => {
+        if (submitting.current) {
+          event.preventDefault();
+          return;
+        }
+
+        submitting.current = true;
+      }}
+    >
       {/*
         `contents` rather than a wrapping box: a fieldset is a block element
         with its own box model, and letting it participate in layout would put

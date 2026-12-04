@@ -35,6 +35,7 @@ import {
   emptyAssets,
   isServable,
   themeCacheHeaders,
+  themeManifestHeaders,
 } from "@zoblocks/theme";
 import { unscopedPublishedVersion } from "@/db/scope";
 
@@ -65,6 +66,10 @@ export async function GET(
   const found = await unscopedPublishedVersion(orgSlug, parsed.slug, parsed.version);
   if (!found) return notFound();
   const { organisation: org, theme, version } = found;
+
+  if (theme.liveVersion == null || version.version > theme.liveVersion) {
+    return notFound();
+  }
 
   const document = {
     id: theme._id.toHexString(),
@@ -112,7 +117,7 @@ export async function GET(
      */
     const origin = new URL(request.url).origin;
     return NextResponse.json(brandManifest(document, { origin, orgSlug }), {
-      headers: themeCacheHeaders(),
+      headers: themeManifestHeaders(),
     });
   }
 

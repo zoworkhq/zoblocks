@@ -90,6 +90,7 @@ export {
   UnsafeTokenValueError,
   emitThemeCss,
   themeCacheHeaders,
+  themeManifestHeaders,
   themeHref,
   type EmitOptions,
 } from "./emit";
