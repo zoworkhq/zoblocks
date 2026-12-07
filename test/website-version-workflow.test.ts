@@ -33,12 +33,13 @@ describe("website version CI workflow", () => {
     expect(document.errors).toEqual([]);
   });
 
-  it("plans only after the existing gates and only for dev pushes", () => {
+  it("pauses planning and preserves the dev-push gate for reactivation", () => {
     const plan = workflow.jobs["website-version-plan"]!;
     expect(plan.needs).toEqual(["gates"]);
     expect(plan.outputs?.status).toBeDefined();
     expect(plan.if).toContain("github.event_name == 'push'");
     expect(plan.if).toContain("github.ref == 'refs/heads/dev'");
+    expect(plan.if).toMatch(/&& false$/);
     expect(plan.permissions).toEqual({ contents: "read" });
     const checkout = plan.steps?.find((step: WorkflowStep) =>
       step.uses?.startsWith("actions/checkout@"),
@@ -81,12 +82,13 @@ describe("website version CI workflow", () => {
     );
   });
 
-  it("keeps main promotion diagnostics read-only and outside the live deployment gate", () => {
+  it("pauses read-only promotion diagnostics and preserves the deployment gate", () => {
     const job = workflow.jobs["website-promotion-diagnostics"]!;
     expect(job["continue-on-error"]).toBe(true);
     expect(job.permissions).toEqual({ contents: "read" });
     expect(job.if).toContain("github.event.pull_request.base.ref == 'main'");
     expect(job.if).toContain("github.ref == 'refs/heads/main'");
+    expect(job.if).toMatch(/&& false$/);
     expect(job.steps?.[0]?.with).toMatchObject({
       ref: "${{ github.sha }}",
       "fetch-depth": 0,

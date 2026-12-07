@@ -65,10 +65,11 @@ jobs:
     permissions:
       contents: read
 
+  # Paused while the docs manifest owns website versioning.
   # Diagnostic only. Production authorization requires separately verified evidence.
   website-promotion-diagnostics:
     name: Website promotion version diagnostics
-    if: github.event.pull_request.base.ref == 'main' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: (github.event.pull_request.base.ref == 'main' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) && false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -362,11 +363,11 @@ jobs:
 
   # ---------------------------------------------------------------------------
   # Website version calculation is read-only and follows the shared CI gates.
-  # It runs only on a dev push and always reports a structured plan.
+  # Paused while the docs manifest owns website versioning.
   website-version-plan:
     name: Plan website version
     needs: [gates]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev' && false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

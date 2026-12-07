@@ -1,5 +1,19 @@
 # Website change detection
 
+## Temporary manual website versioning
+
+Edit `version` in `apps/docs/package.json` and rebuild the website. The header,
+footer, and `/version.json` use that value through `apps/docs/src/lib/site-version.ts`.
+The endpoint still requires a verified build identity and returns HTTP 503 when
+that identity is unavailable.
+
+CI planning and promotion diagnostics are paused. Version PR reconciliation
+and production lifecycle mutations remain disabled. The retained automation
+expects a quoted `SITE_VERSION` literal in the accessor and is incompatible
+with the manifest-backed accessor. Before reactivation, update the automation
+to read and prepare the manifest version while preserving historical release
+handling and existing provenance and approval gates.
+
 The detector classifies website impact only. Commit parsing, SemVer, release boundaries, CI orchestration, and deployment stay outside this module.
 
 ## Snapshot and diff contract
