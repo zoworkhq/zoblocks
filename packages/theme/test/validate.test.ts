@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadTokenSource } from "../../../scripts/gen/tokens/load";
-import type { TokenSource } from "@zoblocks/tokens/validate";
+import { CONTRAST_PAIRS, STATUS_PAIRS, type TokenSource } from "@zoblocks/tokens/validate";
 import {
   VALIDATOR_VERSION,
   isServable,
@@ -91,10 +91,13 @@ describe("validateTheme", () => {
   });
 
   it("records what it checked, in every theme", async () => {
-    const { record } = validateTheme(await tokens(), "nw", publishedTheme().tokens, NOW);
+    const source = await tokens();
+    const themeCount = Object.keys(source.semantic).length;
+    const expectedCount = (STATUS_PAIRS.length + CONTRAST_PAIRS.length) * themeCount;
+    const { record } = validateTheme(source, "nw", publishedTheme().tokens, NOW);
     expect(record.validatorVersion).toBe(VALIDATOR_VERSION);
     expect(record.themes).toEqual(["light", "dark", "high-contrast"]);
-    expect(record.contrastPairs.checked).toBeGreaterThan(50);
+    expect(record.contrastPairs.checked).toBe(expectedCount);
     expect(record.contrastPairs.failed).toBe(0);
   });
 
@@ -118,10 +121,10 @@ describe("the guard on serve", () => {
     expect(isServable(publishedTheme({ status: "draft" })).reason).toContain("not published");
   });
 
-  it("refuses one with failing pairs, even if somehow marked published", () => {
+  it("refuses one with validation problems, even if somehow marked published", () => {
     const theme = publishedTheme();
     theme.validation!.contrastPairs.failed = 1;
-    expect(isServable(theme).reason).toContain("failing contrast pair");
+    expect(isServable(theme).reason).toBe("1 validation problem(s)");
   });
 
   /**

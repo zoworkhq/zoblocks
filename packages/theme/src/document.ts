@@ -348,7 +348,7 @@ export const themeDocumentSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["status"],
-        message: `cannot publish with ${theme.validation.contrastPairs.failed} failing contrast pair(s).`,
+        message: `cannot publish with ${theme.validation.contrastPairs.failed} validation problem(s).`,
       });
     }
     if (theme.audit.publishedAt && !theme.audit.publishedBy) {

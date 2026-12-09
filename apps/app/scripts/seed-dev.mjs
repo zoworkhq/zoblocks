@@ -10,8 +10,11 @@
 
 import { MongoClient, ObjectId } from "mongodb";
 import bcrypt from "bcryptjs";
+import { CONTRAST_PAIRS, STATUS_PAIRS } from "@zoblocks/tokens/validate";
 import { VALIDATOR_VERSION } from "@zoblocks/theme";
 import { loadEnvLocal } from "./env.mjs";
+
+const themes = ["light", "dark", "high-contrast"];
 
 // Next reads `.env.local`; a tsx script does not. Do it before touching env.
 loadEnvLocal();
@@ -103,8 +106,11 @@ async function org(name, slug, brand) {
        * broken route rather than as the gate doing its job.
        */
       validatorVersion: VALIDATOR_VERSION,
-      contrastPairs: { checked: 78, failed: 0 },
-      themes: ["light", "dark", "high-contrast"],
+      contrastPairs: {
+        checked: (STATUS_PAIRS.length + CONTRAST_PAIRS.length) * themes.length,
+        failed: 0,
+      },
+      themes,
     },
     publishedAt: new Date(),
     publishedBy: memberId,

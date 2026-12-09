@@ -63,10 +63,10 @@ describe("the document", () => {
     expect(errors(theme)).toContain("must carry the validation record");
   });
 
-  it("refuses a published theme with a failing pair", () => {
+  it("refuses a published theme with validation problems", () => {
     const theme = publishedTheme();
     theme.validation!.contrastPairs.failed = 2;
-    expect(errors(theme)).toContain("cannot publish with 2 failing contrast pair(s)");
+    expect(errors(theme)).toContain("cannot publish with 2 validation problem(s)");
   });
 
   it("allows a draft to be unvalidated — that is what a draft is", () => {

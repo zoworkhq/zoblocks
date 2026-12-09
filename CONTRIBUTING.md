@@ -19,14 +19,17 @@ review, not a substitute.
 
 ## Setting up
 
+Use Node `^22.22.3 || ^24.15.0 || >=26.0.0` for workspace development.
+The locked jsdom requires at least 22.22.2 on Node 22, and the Angular test
+dependencies raise that floor to 22.22.3. Run `nvm install` and `nvm use` to
+match the CI version in `.nvmrc`.
+
 ```bash
 corepack enable            # the repo pins pnpm via packageManager
 pnpm install
 pnpm gen                   # generate everything derived from component metadata
 pnpm dev                   # docs site on :6001, hq on :6002
 ```
-
-Node ≥ 20.11. Anything else and `pnpm install` will tell you.
 
 ## The loop
 

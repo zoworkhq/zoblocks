@@ -307,6 +307,9 @@ component's `*.meta.ts` and run `pnpm gen`; CI fails if they are stale.
 
 ## Development
 
+The workspace requires Node `^22.22.3 || ^24.15.0 || >=26.0.0`. With nvm,
+run `nvm install` and `nvm use` to match the Node version pinned for CI.
+
 ```bash
 pnpm install
 pnpm gen              # generate the registry, catalog, and path mappings
