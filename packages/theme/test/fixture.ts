@@ -7,12 +7,15 @@
  * in one palette rather than two unrelated ones.
  */
 
+import { CONTRAST_PAIRS, STATUS_PAIRS } from "@zoblocks/tokens/validate";
 import { emptyAssets, type ThemeDocument } from "../src/document";
 // The current version rather than a literal: this fixture stands for "a theme
 // that was just validated", and pinning the string meant every validator bump
 // silently turned it into "a theme that needs re-validating" — which is a real
 // behaviour with its own test, and not what the other twenty are about.
 import { VALIDATOR_VERSION } from "../src/validate";
+
+const themes = ["light", "dark", "high-contrast"] as const;
 
 export function publishedTheme(overrides: Partial<ThemeDocument> = {}): ThemeDocument {
   return {
@@ -43,8 +46,11 @@ export function publishedTheme(overrides: Partial<ThemeDocument> = {}): ThemeDoc
     validation: {
       validatedAt: "2026-08-19T09:14:22.000Z",
       validatorVersion: VALIDATOR_VERSION,
-      contrastPairs: { checked: 78, failed: 0 },
-      themes: ["light", "dark", "high-contrast"],
+      contrastPairs: {
+        checked: (STATUS_PAIRS.length + CONTRAST_PAIRS.length) * themes.length,
+        failed: 0,
+      },
+      themes: [...themes],
     },
     audit: {
       createdBy: "usr_01",

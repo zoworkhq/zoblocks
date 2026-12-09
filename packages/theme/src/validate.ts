@@ -14,6 +14,8 @@
  */
 
 import {
+  CONTRAST_PAIRS,
+  STATUS_PAIRS,
   parseHex,
   validateTokens,
   type Brand,
@@ -209,9 +211,8 @@ export function validateTheme(
  * frozen in a comment would have been wrong both times.
  */
 function countPairs(source: TokenSource): number {
-  // 5 status pairs + the text/interface pairs, in each of three themes.
   const themes = Object.keys(source.semantic).length;
-  return (5 + 21) * themes;
+  return (STATUS_PAIRS.length + CONTRAST_PAIRS.length) * themes;
 }
 
 /**
@@ -237,7 +238,7 @@ export function isServable(theme: ThemeDocument): { ok: boolean; reason?: string
   if (theme.validation.contrastPairs.failed > 0) {
     return {
       ok: false,
-      reason: `${theme.validation.contrastPairs.failed} failing contrast pair(s)`,
+      reason: `${theme.validation.contrastPairs.failed} validation problem(s)`,
     };
   }
   if (needsRevalidation(theme)) {

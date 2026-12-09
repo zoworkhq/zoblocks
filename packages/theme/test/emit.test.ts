@@ -173,6 +173,7 @@ describe("emitThemeCss", () => {
     // the header names whichever validator passed the theme, so that a served
     // file answers "what checked this" without a database lookup.
     expect(css).toContain(`validator ${VALIDATOR_VERSION}`);
+    expect(css).toContain("contrast pairs checked, 0 validation problem(s)");
   });
 
   it("emits a font face with swap, so a slow font never blanks a value", () => {

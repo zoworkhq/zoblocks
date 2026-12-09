@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { importThemeAction } from "@/lib/actions";
+import { useActionState, useState } from "react";
+import { importThemeAction, previewThemeImportAction } from "@/lib/actions";
 import { ActionForm } from "@/components/action-form";
-import { Field, Panel, SubmitButton, Textarea } from "@/components/ui";
+import { Callout, Field, Panel, SubmitButton, Textarea } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 /**
@@ -16,6 +16,11 @@ import { cn } from "@/lib/utils";
 export function ImportForm({ themeId }: { themeId: string }) {
   const [payload, setPayload] = useState("");
   const [over, setOver] = useState(false);
+  const [preview, previewAction] = useActionState(async (_previous: unknown, form: FormData) => {
+    const source = String(form.get("payload") ?? "");
+    return { ...(await previewThemeImportAction(themeId, source)), source };
+  }, null);
+  const currentPreview = preview?.source === payload ? preview : null;
 
   /*
    * Reading a dropped file into the textarea rather than posting it separately.
@@ -35,16 +40,7 @@ export function ImportForm({ themeId }: { themeId: string }) {
       title="Paste a theme file"
       description="A DTCG file, a Tokens Studio or Figma Variables export, or an existing antd or MUI theme object. Nothing is saved until you have seen what it would change."
     >
-      <ActionForm
-        action={importThemeAction}
-        footer={
-          <SubmitButton pendingLabel="Reading…" className="mt-4">
-            Preview import
-          </SubmitButton>
-        }
-      >
-        <input type="hidden" name="themeId" value={themeId} />
-
+      <form action={previewAction}>
         <Field
           label="File contents"
           required
@@ -82,7 +78,44 @@ export function ImportForm({ themeId }: { themeId: string }) {
             </div>
           )}
         </Field>
-      </ActionForm>
+        <SubmitButton pendingLabel="Checking…" className="mt-4">
+          Preview import
+        </SubmitButton>
+      </form>
+
+      {currentPreview && !currentPreview.ok && (
+        <div className="mt-4" role="status">
+          <Callout tone="fail" title={currentPreview.message} items={currentPreview.problems} />
+        </div>
+      )}
+
+      {currentPreview?.ok && (
+        <section aria-label="Import preview" className="mt-4 space-y-4">
+          <div className="space-y-3" role="status">
+            <p className="body-sm">
+              Apply replaces the draft’s entire token set with the imported palette and clears
+              existing semantic and component overrides.
+            </p>
+            {!!currentPreview.validationProblems?.length && (
+              <Callout
+                tone="warn"
+                title="This palette has validation problems"
+                items={currentPreview.validationProblems}
+              >
+                You can apply it as a draft, but you cannot publish it until the validation problems
+                are fixed.
+              </Callout>
+            )}
+          </div>
+          <ActionForm
+            action={importThemeAction}
+            footer={<SubmitButton pendingLabel="Applying…">Apply</SubmitButton>}
+          >
+            <input type="hidden" name="themeId" value={themeId} />
+            <input type="hidden" name="payload" value={currentPreview.source} />
+          </ActionForm>
+        </section>
+      )}
     </Panel>
   );
 }
