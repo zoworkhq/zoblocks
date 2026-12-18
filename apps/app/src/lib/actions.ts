@@ -39,6 +39,7 @@ import { TOKEN_SCOPES, type TokenScope } from "@/db/collections";
 import {
   ThemeError,
   applyImport,
+  checkImport,
   createTheme,
   previewImport,
   publishTheme,
@@ -153,14 +154,21 @@ export async function rollbackThemeAction(form: FormData): Promise<ActionResult>
   });
 }
 
-/**
- * Preview an import, then apply it.
- *
- * Both in one action, deliberately: a two-step flow would need the parsed
- * report held somewhere between requests, and the report is cheap to recompute.
- * What matters is that the *result* names what was discarded, so a customer
- * sees it rather than discovering later that their status colours did not take.
- */
+export async function previewThemeImportAction(
+  themeId: string,
+  payload: string,
+): Promise<ActionResult & { validationProblems?: string[] }> {
+  if (!ObjectId.isValid(themeId)) return { ok: false, message: "Unknown theme." };
+
+  let validationProblems: string[] | undefined;
+  const result = await run(async () => {
+    const auth = await authorize("theme.write");
+    const report = previewImport(payload);
+    validationProblems = await checkImport(auth, await baseTokens(), new ObjectId(themeId), report);
+  });
+  return { ...result, validationProblems };
+}
+
 export async function importThemeAction(form: FormData): Promise<ActionResult> {
   const themeId = String(form.get("themeId") ?? "");
   const payload = String(form.get("payload") ?? "");

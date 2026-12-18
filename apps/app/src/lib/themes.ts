@@ -659,6 +659,24 @@ export function previewImport(raw: string): ImportReport {
   return report;
 }
 
+function importDraftTokens(report: ImportReport): ThemeTokensInput {
+  return { ref: report.matched };
+}
+
+export async function checkImport(
+  auth: Authorized,
+  base: BaseTokens,
+  themeId: ObjectId,
+  report: ImportReport,
+): Promise<string[]> {
+  const theme = await auth.data.themes.findOne({ _id: themeId });
+  if (!theme) throw new ThemeError("No such theme.");
+
+  const replacement = withTierDefaults(importDraftTokens(report));
+  const check = validateTheme(base, theme.slug, replacement, new Date().toISOString());
+  return check.problems.map((problem) => problem.message);
+}
+
 /** Apply a previewed import to a draft. Never touches a published version. */
 export async function applyImport(
   auth: Authorized,
@@ -670,7 +688,7 @@ export async function applyImport(
   await saveDraft(
     auth,
     themeId,
-    { ref: report.matched },
+    importDraftTokens(report),
     `imported ${steps} step(s); discarded ${report.discardedClinical.length} clinical token(s)`,
   );
 }

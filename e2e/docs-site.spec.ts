@@ -10,6 +10,7 @@
  */
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { version as docsVersion } from "../apps/docs/package.json";
 
 const CATALOG = "/components";
 const TABS = "/components/tabs";
@@ -1034,4 +1035,24 @@ test.describe("the design packs on Premium @a11y", () => {
     // And the licence is stated before anybody spends anything.
     await expect(page.getByRole("heading", { name: "Licence" })).toBeVisible();
   });
+});
+
+test("website version stays consistent across themes and the docs navigation @a11y @reflow", async ({
+  page,
+}) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/");
+    const footer = page.locator("footer").getByText(/MIT core · v\d+\.\d+\.\d+/);
+    await expect(footer).toBeVisible();
+    const version = "v" + docsVersion;
+    const header = page.locator("header").getByText(version, { exact: true });
+    await expect(header).toHaveText(version);
+    if ((page.viewportSize()?.width ?? 0) < 640) await expect(header).toBeHidden();
+    else await expect(header).toBeVisible();
+
+    await page.goto("/components/tabs");
+    await expect(page.getByRole("heading", { name: "Tabs", exact: true }).first()).toBeVisible();
+    await expect(footer).toHaveText("MIT core · " + version);
+  }
 });

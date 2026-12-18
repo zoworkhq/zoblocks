@@ -21,11 +21,11 @@
  * logic, the abstraction is wrong.
  */
 
-import { readFile, mkdir, rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
-import { COMPONENTS_DIR, banner, paths } from "../config";
+import { COMPONENTS_DIR, ROOT, banner, paths } from "../config";
 import type { LoadedComponent } from "../load";
-import type { Emitter } from "../write";
+import { readNormalizedText, type Emitter } from "../write";
 
 const PACKAGE_SRC = path.join(paths.reactPackage, "src");
 
@@ -144,7 +144,7 @@ export async function emitReactPackage(
     ["lib/timeline-core.ts", "lib/timeline-core.ts", 1],
     ["lib/timeline-fhir.ts", "lib/timeline-fhir.ts", 1],
   ] as const) {
-    const source = await readFile(path.join(COMPONENTS_DIR, file), "utf8");
+    const source = await readNormalizedText(path.join(COMPONENTS_DIR, file));
     await emitter.emit(
       path.join(PACKAGE_SRC, target),
       withHeader(rewriteImports(source, depth), `registry/zoblocks/${file}`),
@@ -185,10 +185,17 @@ export async function emitReactPackage(
     ["lib/datetime.css", "styles/datetime.css"],
     ["lib/timeline.css", "styles/timeline.css"],
   ] as const) {
-    const css = await readFile(path.join(COMPONENTS_DIR, file), "utf8");
+    const css = await readNormalizedText(path.join(COMPONENTS_DIR, file));
     await emitter.emit(path.join(PACKAGE_SRC, target), css);
     sheets.push([`registry/zoblocks/${file}`, css]);
   }
+
+  // Tabs is a separately maintained package, not a registry component.
+  // Include its stylesheet in the React package's documented aggregate CSS.
+  const tabsCss = await readNormalizedText(
+    path.join(ROOT, "packages", "tabs", "src", "styles.css"),
+  );
+  sheets.push(["packages/tabs/src/styles.css", tabsCss]);
 
   await emitter.emit(
     path.join(PACKAGE_SRC, "styles.css"),
@@ -199,7 +206,7 @@ export async function emitReactPackage(
 
   // ---- components -----------------------------------------------------
   for (const component of components) {
-    const source = await readFile(component.sourceFile, "utf8");
+    const source = await readNormalizedText(component.sourceFile);
     await emitter.emit(
       path.join(PACKAGE_SRC, "components", component.meta.name, `${component.meta.name}.tsx`),
       withHeader(rewriteImports(source, 2), component.sourcePath),

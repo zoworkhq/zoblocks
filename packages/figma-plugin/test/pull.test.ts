@@ -227,18 +227,19 @@ describe("the one pair measured in the panel", () => {
 
   it("measures that step, not the anchor", () => {
     /*
-     * The bug this test exists for. `generateRamp` pins the seed at 600 and
-     * derives the rest at fixed lightnesses, so a seed darker than 600's
-     * nominal lightness produces a *lighter* 700. Measuring the anchor reported
-     * 5.47:1 for #0f766e where the app reports 2.98:1 — confidently wrong,
-     * in the direction that says pass where the gate says fail.
+     * The bug this test exists for: the first version measured the anchor,
+     * but the accent is the 700 step, and the two need not agree. For #3b82f6
+     * the anchor fails at 3.68:1 while its 700 clears the floor at 5.22:1 —
+     * measuring the anchor would refuse a colour the gate accepts.
      */
-    const reading = readAnchorLocally(real, "#0f766e")!;
-    expect(reading.passes).toBe(false);
-    expect(reading.ratio).toBeCloseTo(2.98, 1);
+    const anchor = "#3b82f6";
+    const reading = readAnchorLocally(real, anchor)!;
+    expect(reading.passes).toBe(true);
+    expect(reading.ratio).toBeCloseTo(contrastBetween("#ffffff", generateRamp(anchor)![700])!, 5);
+    expect(reading.ratio).toBeCloseTo(5.22, 1);
 
-    const anchorItself = contrastBetween("#ffffff", "#0f766e")!;
-    expect(anchorItself).toBeGreaterThan(4.5);
+    const anchorItself = contrastBetween("#ffffff", anchor)!;
+    expect(anchorItself).toBeLessThan(4.5);
   });
 
   it("agrees with itself on a colour that passes", () => {

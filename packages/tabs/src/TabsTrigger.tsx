@@ -308,7 +308,9 @@ export const TabsTrigger = React.forwardRef<HTMLElement, TabsTriggerProps>(funct
           role: "tab" as const,
           "aria-selected": selected,
           // Only when the panel is actually in the DOM — see `registerPanel`.
-          "aria-controls": ctx.panels.has(value) ? idFor(ctx.baseId, value, "panel") : undefined,
+          "aria-controls": ctx.panels.has(value)
+            ? idFor(ctx.baseId, value, "panel")
+            : (shared as React.ButtonHTMLAttributes<HTMLButtonElement>)["aria-controls"],
         };
 
   return (

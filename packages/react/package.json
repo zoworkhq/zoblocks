@@ -57,7 +57,9 @@
   },
   "dependencies": {
     "clsx": "^2.1.1",
-    "tailwind-merge": "^2.5.5"
+    "tailwind-merge": "^2.5.5",
+    "lucide-react": "^0.468.0",
+    "@zoblocks/tabs": "workspace:*"
   },
   "publishConfig": {
     "access": "public",

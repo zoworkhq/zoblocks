@@ -13,6 +13,16 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { rel } from "./config";
 
+/** Keep generated text consistent across LF and CRLF checkouts. */
+export function normalizeLineEndings(content: string): string {
+  return content.replace(/\r\n/g, "\n");
+}
+
+/** Read source text independently of the checkout's line endings. */
+export async function readNormalizedText(absolute: string): Promise<string> {
+  return normalizeLineEndings(await readFile(absolute, "utf8"));
+}
+
 export interface WriteResult {
   path: string;
   status: "written" | "unchanged" | "stale" | "missing" | "removed" | "orphaned";
@@ -24,11 +34,14 @@ export class Emitter {
   constructor(readonly checkOnly: boolean) {}
 
   async emit(absolute: string, content: string): Promise<void> {
-    const normalised = content.endsWith("\n") ? content : `${content}\n`;
+    const normalizedContent = normalizeLineEndings(content);
+    const normalised = normalizedContent.endsWith("\n")
+      ? normalizedContent
+      : `${normalizedContent}\n`;
 
     let existing: string | undefined;
     try {
-      existing = await readFile(absolute, "utf8");
+      existing = normalizeLineEndings(await readFile(absolute, "utf8"));
     } catch {
       existing = undefined;
     }

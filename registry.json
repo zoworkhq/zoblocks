@@ -814,14 +814,16 @@
       "name": "data-grid",
       "type": "zoblocks:component",
       "title": "Data Grid",
-      "description": "A ruled ledger with role=\"grid\": coverage above the data rather than under it, a total that may honestly be unknown, absence said in words rather than an em dash, numbered footnotes naming the model behind a derived column, and results that arrive without anything moving under your hand.",
+      "description": "A clinical worklist with explicit coverage, named absence, derived-value provenance, held arrivals and optional built-in toolbar controls.",
       "categories": [
         "clinical",
         "data-display"
       ],
       "dependencies": [
         "clsx",
-        "tailwind-merge"
+        "tailwind-merge",
+        "lucide-react",
+        "@zoblocks/tabs"
       ],
       "registryDependencies": [
         "utils",

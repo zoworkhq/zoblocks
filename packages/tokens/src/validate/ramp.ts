@@ -45,6 +45,32 @@ interface Hsl {
   l: number;
 }
 
+/**
+ * Calculates a shade's lightness relative to the customer's chosen colour.
+ *
+ * The existing lightness curve is calibrated around a 45% anchor.
+ * Scaling it relative to the actual anchor preserves the familiar ramp
+ * for medium-lightness colours while supporting very dark and light seeds.
+ */
+function relativeLightness(step: RampStep, anchorLightness: number): number {
+  const targetLightness = LIGHTNESS[step];
+  const referenceLightness = LIGHTNESS[ANCHOR_STEP];
+
+  if (step === ANCHOR_STEP) return anchorLightness;
+
+  if (step < ANCHOR_STEP) {
+    return (
+      anchorLightness +
+      (targetLightness - referenceLightness) * ((1 - anchorLightness) / (1 - referenceLightness))
+    );
+  }
+
+  return (
+    anchorLightness +
+    (targetLightness - referenceLightness) * (anchorLightness / referenceLightness)
+  );
+}
+
 export function rgbToHsl({ r, g, b }: Rgb): Hsl {
   const rn = r / 255;
   const gn = g / 255;
@@ -102,12 +128,18 @@ export function generateRamp(seed: string): Record<RampStep, string> | undefined
   const rgb = parseHex(seed);
   if (!rgb) return undefined;
 
-  const { h, s } = rgbToHsl(rgb);
+  const { h, s, l } = rgbToHsl(rgb);
   const out = {} as Record<RampStep, string>;
 
   for (const step of RAMP_STEPS) {
-    out[step] = step === ANCHOR_STEP ? seed.toLowerCase() : hslToHex({ h, s, l: LIGHTNESS[step] });
+    out[step] =
+      step === ANCHOR_STEP
+        ? seed.trim().startsWith("#")
+          ? seed.trim().toLowerCase()
+          : `#${seed.trim().toLowerCase()}`
+        : hslToHex({ h, s, l: relativeLightness(step, l) });
   }
+
   return out;
 }
 

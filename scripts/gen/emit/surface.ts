@@ -28,12 +28,11 @@
  * See content/decisions/0012-token-surface-is-a-contract.md.
  */
 
-import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { ROOT } from "../config";
 import { cssVar, referenceTarget, type TokenSource } from "../tokens/load";
-import type { Emitter } from "../write";
+import { readNormalizedText, type Emitter } from "../write";
 
 export type TokenKind =
   "color" | "dimension" | "duration" | "easing" | "font" | "shadow" | "number";
@@ -68,12 +67,12 @@ export interface SurfaceEntry {
  * make the manifest disagree with itself about where a token comes from.
  */
 const STYLESHEETS = [
+  "packages/tabs/src/styles.css",
   "packages/react/src/styles.css",
   "packages/react/src/styles/accordion.css",
   "packages/react/src/styles/loader.css",
   "packages/react/src/styles/switch.css",
   "packages/react/src/styles/timeline.css",
-  "packages/tabs/src/styles.css",
   "packages/identity/src/styles.css",
   "packages/copilot/src/styles.css",
 ];
@@ -269,7 +268,7 @@ export async function buildSurface(source: TokenSource): Promise<SurfaceEntry[]>
   for (const relative of STYLESHEETS) {
     const absolute = path.join(ROOT, relative);
     if (!existsSync(absolute)) continue;
-    const css = await readFile(absolute, "utf8");
+    const css = await readNormalizedText(absolute);
 
     for (const { selector, name, value } of declarations(css)) {
       const component = componentOfSelector(selector);

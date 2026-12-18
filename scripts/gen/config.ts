@@ -133,5 +133,5 @@ export function banner(comment: "//" | "/*" | "#" = "//"): string {
 }
 
 export function rel(absolute: string): string {
-  return path.relative(ROOT, absolute);
+  return path.relative(ROOT, absolute).split(path.sep).join("/");
 }

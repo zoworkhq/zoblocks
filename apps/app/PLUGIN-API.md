@@ -96,7 +96,7 @@ It then validates, and **refuses** rather than warning:
 {
   "error": "1 problem(s) with that ramp.",
   "detail": [
-    "brand \"clinical\": text-on-accent on accent in theme \"light\" is 2.98:1, below the 4.5:1 floor for SC 1.4.3 (text)."
+    "brand \"clinical\": text-on-accent on accent in theme \"light\" is 3.96:1, below the 4.5:1 floor for SC 1.4.3 (text)."
   ]
 }
 ```

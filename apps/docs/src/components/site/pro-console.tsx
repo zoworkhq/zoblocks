@@ -177,7 +177,7 @@ function liveBefore(index: number): Result {
  * The neutrals are fixed rather than brand-derived, and that is load-bearing:
  * ink on ground is the one pair here that must hold whatever a visitor picks.
  * The brand goes where a customer's brand actually goes — the accent, the
- * tinted selection, the rules. `apps/docs/test/pro-tour-contrast.test.ts`
+ * tinted selection, the rules. `apps/docs/test/pro-console-contrast.test.ts`
  * measures every combination this can reach.
  */
 export function surfaceFor(ramp: Ramp, mode: "light" | "dark", vision: VisionKind | null) {

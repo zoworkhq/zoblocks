@@ -20,13 +20,13 @@
  */
 
 import { existsSync, readdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+
 import path from "node:path";
 import type { SandboxManifest } from "../../../apps/docs/src/lib/sandbox-project";
 import { EXAMPLES_DIR, ROOT, banner, paths, rel } from "../config";
 import type { LoadedComponent } from "../load";
 import type { BuiltRegistryItem } from "./registry";
-import type { Emitter } from "../write";
+import { readNormalizedText, type Emitter } from "../write";
 
 /*
  * The project's toolchain. Not read from the workspace: this repository builds
@@ -98,14 +98,14 @@ async function readVersions(): Promise<Versions> {
     path.join(ROOT, "apps", "docs", "package.json"),
     path.join(ROOT, "package.json"),
   ]) {
-    manifests.push(JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>);
+    manifests.push(JSON.parse(await readNormalizedText(file)) as Record<string, unknown>);
   }
 
   const packagesDir = path.join(ROOT, "packages");
   for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
     const file = path.join(packagesDir, entry.name, "package.json");
     if (!entry.isDirectory() || !existsSync(file)) continue;
-    const manifest = JSON.parse(await readFile(file, "utf8")) as Record<string, unknown>;
+    const manifest = JSON.parse(await readNormalizedText(file)) as Record<string, unknown>;
     manifests.push(manifest);
     const exports = (manifest.exports ?? {}) as Record<string, unknown>;
     workspace.set(manifest.name as string, {
@@ -280,7 +280,7 @@ async function buildSandbox(input: {
     if (seen.has(current)) continue;
     seen.add(current);
 
-    const source = await readFile(current, "utf8");
+    const source = await readNormalizedText(current);
     files[`src/examples/${path.relative(EXAMPLES_DIR, current).split(path.sep).join("/")}`] =
       source;
 

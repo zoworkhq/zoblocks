@@ -14,7 +14,7 @@ export default defineComponentMeta({
 
   tagline: "States its coverage before it shows you the rows.",
   description:
-    'A ruled ledger with role="grid": coverage above the data rather than under it, a total that may honestly be unknown, absence said in words rather than an em dash, numbered footnotes naming the model behind a derived column, and results that arrive without anything moving under your hand.',
+    "A clinical worklist with explicit coverage, named absence, derived-value provenance, held arrivals and optional built-in toolbar controls.",
   /*
    * Four claims, in the fewest words that still carry them.
    *
@@ -66,7 +66,20 @@ export default defineComponentMeta({
     "Pinned identity, scrolled sideways",
     "Loading more, and the end of what is known",
     "Framed by the host, not by itself",
+    "Toolbar, criteria and filter panel",
     "The predicate matched nobody",
+    "Saved views, including modified and overflowed views",
+    "Custom saved view management actions",
+    "Save changes and alternative save actions",
+    "Search pending, results, empty and error states",
+    "Search scope selection",
+    "View settings and density selection",
+    "Manage visible and hidden columns",
+    "Expanded and collapsed toolbar",
+    "Visible and hidden criteria",
+    "Full-screen presentation",
+    "Responsive toolbar and overflow actions",
+    "Keyboard shortcuts and styled tooltips",
   ],
 
   a11y: [
@@ -110,14 +123,53 @@ export default defineComponentMeta({
       detail:
         "`caption` is required and rendered visually hidden; the masthead carries the same claim in larger type. A grid with no accessible name is a wall of unlabelled cells.",
     },
+    {
+      label: "Toolbar controls are keyboard reachable",
+      detail:
+        "Saved views use a keyboard-navigable tab list. Toolbar buttons, menus and the Manage columns dialog support keyboard interaction and focus restoration.",
+    },
+    {
+      label: "Custom saved view actions support keyboard interaction",
+      detail:
+        "Custom view action menus support keyboard activation, arrow navigation, Home, End and Escape. Closing the submenu restores focus to its trigger without changing the selected view.",
+    },
+    {
+      label: "Shortcuts are scoped to the grid",
+      detail:
+        "F opens Filter, S opens Sort, Shift+V opens View settings, Shift+C opens Manage columns, and Ctrl or Meta+F opens Search when the corresponding action is available. Shortcuts do not intercept ordinary typing in editable controls.",
+    },
+    {
+      label: "Tooltips support pointer and keyboard interaction",
+      detail:
+        "Toolbar tooltips appear after a pointer delay or immediately on keyboard-visible focus. Visible tooltips are associated with their triggers using aria-describedby and support Escape dismissal within the grid.",
+    },
+    {
+      label: "Responsive controls retain keyboard access",
+      detail:
+        "Saved views and secondary toolbar actions move into overflow menus as available space decreases. Focus is restored to an available control when responsive changes remove the focused trigger.",
+    },
+    {
+      label: "Responsive layout and reflow",
+      detail:
+        "The table scrolls horizontally inside its own container. The masthead, held line and footnotes reflow independently. The toolbar adapts to available container width through overflow menus and compact controls. Full reflow conformance at a 320px viewport has not been established for the built-in toolbar.",
+    },
+    {
+      label: "Search feedback is announced",
+      detail:
+        "Search exposes pending, result, empty and error feedback. Live announcements communicate search state without requiring the reader to move focus into the results.",
+    },
   ],
 
   limitations: [
-    "Client-side only, and it refuses past 20,000 rows rather than degrading. There is no virtualiser and no server row model yet; the ceiling is a measured number, not a placeholder, and the message says what to do instead.",
-    "One sort column. Multi-column sort is a real requirement in a worklist and is not here yet.",
-    "No column resize, reorder, pinning or grouping. Columns are typed objects precisely so a saved view can carry those later; today the caller sets width and order.",
-    "No selection model and no row expansion. A grid that owns selection also owns the bulk-action confirmation, which is ChartContextMenu's job.",
-    "Filtering is the caller's. The grid renders the predicate as a sentence and never composes one — a component that owned the filter would also own the query, and no ZoBlocks package makes a network call.",
+    "There is no virtualiser or built-in server row model. The grid refuses past its configured row ceiling rather than degrading; the host owns server paging and supplies the rows to render.",
+    "Multi-column sort ranks can be displayed, but the host owns the sort configuration and applies the requested ordering to the rows.",
+    "Column pinning, grouping and visibility are supported. The host supplies column definitions, grouping and pinning configuration; column visibility is managed within the grid.",
+    "Selection is controlled by the host. Row expansion is not provided, and destructive bulk actions remain the responsibility of the host.",
+    "Filtering remains caller-owned. Built-in Filter and Sort actions request host behavior, while the toolbar, criteria and filter-panel slots allow custom controls and editors.",
+    "Search interaction state, debouncing, cancellation and result feedback are managed by the grid. The host supplies the search implementation, permitted fields and resulting rows.",
+    "Saved views, save actions and custom view management actions are configured by the host. The grid does not provide a persistence service or enforce authorization.",
+    "Custom view Rename, Duplicate and Delete actions request host behavior. Confirmation dialogs, name validation, mutation handling and notifications remain host responsibilities.",
+    "The responsive toolbar supports compact layouts, but a dedicated phone layout is not provided.",
     "The export helper produces delimited text, not XLSX. Typed cells are the stronger answer to formula injection; the quote prefix is what is available without a writer dependency.",
     "`status` columns sort by a declared order that the caller supplies. There is no terminology binding, so a mis-declared order sorts wrongly and nothing catches it.",
     "Strings are English and not routed through @zoblocks/intl — true of every registry component today.",
@@ -125,11 +177,12 @@ export default defineComponentMeta({
 
   related: ["chart-context-menu", "result-value", "risk-indicator", "clinical-status"],
 
-  dependencies: ["clsx", "tailwind-merge"],
+  dependencies: ["clsx", "tailwind-merge", "lucide-react", "@zoblocks/tabs"],
   registryDependencies: ["utils", "tokens", "grid-core"],
 
   usage: `import { DataGrid, type DataGridColumn } from "@/components/zoblocks/data-grid";
 import "@/styles/zoblocks-grid.css";
+import "@zoblocks/tabs/styles.css";
 
 const columns: DataGridColumn<Row>[] = [
   { key: "name", header: "Patient", kind: "text", value: (r) => r.name },
@@ -167,6 +220,9 @@ const columns: DataGridColumn<Row>[] = [
     noun: "clients on this team's caseload",
     predicate: "PHQ-9 of 10 or more, or a risk screen in the last 14 days.",
   }}
+  toolbar={<ToolbarControls />}
+  filterPanel={showFilters ? <FilterEditor /> : null}
+  criteria={<CriteriaSummary />}
   identify={(row) => ({ primary: row.name, secondary: \`MRN \${row.mrn}\` })}
   arrivals={held}
   onAdmitArrivals={admit}
@@ -179,6 +235,15 @@ const columns: DataGridColumn<Row>[] = [
       "With `derived` on every column whose values a model produced. The footnote is generated from it, so the alternative to filling it in is a page that presents a prediction as an observation.",
       "With `identify` wherever a row leads to an action. It is the line that re-states who the row is about at the point of action, which is the control the wrong-patient literature actually supports.",
       "With `arrivals` rather than by mutating `rows` when results stream in. The component's whole claim about live data is that it does not act on it until asked.",
+      "Configure the built-in toolbar when the host needs saved views, search, filter and sort actions, view settings, column visibility or full-screen presentation.",
+      "Use the layout slots when the host needs a consistent place for custom toolbar controls, active criteria or a filter editor.",
+      "Keep data retrieval, predicate evaluation, authorization and saved-view persistence in the host. The grid manages presentation and interaction state, not access policy.",
+      "Configure savedViews.customViewActions to expose Rename, Duplicate and Delete actions for eligible custom views supplied through moreItems.",
+      "Supply only permitted custom view action callbacks and validate authorization again in the host before performing a mutation.",
+      "Supply only permitted search fields and return authorized results from the host search implementation.",
+      "Check the search request's AbortSignal before publishing matching rows or updating coverage. A superseded request must not overwrite newer results.",
+      "Implement search.onClear to restore the unsearched rows and their corresponding coverage.",
+      "Mark eligible columns with hideable to enable column visibility controls. Internal column visibility is not automatically persisted with saved views.",
     ],
     avoid: [
       "As a layout table. It is a grid with a keyboard model and a coverage claim; for two columns of static text a `<table>` is correct and cheaper.",
@@ -301,13 +366,7 @@ const columns: DataGridColumn<Row>[] = [
       how: "An inset two-ring shadow rather than an outline, because an outline on a collapsed-border cell is clipped by its neighbour exactly at the edge of a scroll container.",
       evidence: "grid.css",
     },
-    {
-      wcag: "1.4.10",
-      name: "Reflow",
-      status: "pass",
-      how: "The table scrolls horizontally inside its own container; the masthead, held line and footnotes reflow and never scroll sideways, so the coverage claim survives a 320px viewport.",
-      evidence: "grid.css",
-    },
+
     {
       wcag: "2.5.8",
       name: "Target size (minimum)",
@@ -320,6 +379,92 @@ const columns: DataGridColumn<Row>[] = [
   fixtures: ["caseloadPhq9", "unknownTotal"],
 
   examples: [
+    /* ---------------------------------------------------------------- */
+    /* Layout — caller-owned controls, placed by the grid                */
+    /* ---------------------------------------------------------------- */
+    {
+      id: "toolbar-layout",
+      group: "Layout",
+      title: "Controls supplied by the host, placed by the grid",
+      description:
+        "The grid provides a shared place for toolbar controls, active criteria and an optional filter panel. The host supplies the content and owns its state and behavior; the grid only places and styles them above the rows.",
+      code: `<DataGrid
+  {...props}
+  toolbar={<ToolbarControls />}
+  filterPanel={showFilters ? <FilterEditor /> : null}
+  criteria={<CriteriaSummary />}
+/>`,
+    },
+    {
+      id: "built-in-toolbar",
+      group: "Layout",
+      title: "Built-in toolbar with host-owned behavior",
+      description:
+        "Configure saved views, custom view management, search, filter and sort actions, view settings, criteria visibility and full-screen presentation through typed props. The grid owns the interaction surfaces; the host supplies authorized data, editor behavior, saved view mutations and persistence. Search results are published through rows, and onClear restores the unsearched data.",
+      code: `<DataGrid
+  {...props}
+  rows={displayedRows}
+  coverage={coverage}
+  density={density}
+  savedViews={{
+    items: [
+      { key: "overview", label: "Overview" },
+      { key: "patients", label: "Patients" },
+      { key: "appointments", label: "Appointments" },
+    ],
+    moreItems: customSavedViews,
+    selectedKey: selectedViewKey,
+    onSelectionChange: selectView,
+    customViewActions: {
+      onRename: requestRenameView,
+      onDuplicate: requestDuplicateView,
+      onDelete: requestDeleteView,
+    },
+    saveChanges: {
+      modified: viewModified,
+      canSave: canSaveViews,
+      onSave: saveView,
+      onSaveAsNew: saveAsNewView,
+      onRevert: revertView,
+    },
+  }}
+  search={{
+    placeholder: "Search records",
+    debounceMs: 300,
+    onSearch: async ({ query, fields, signal }) => {
+      const result = await searchRecords({
+        query,
+        fields,
+        signal,
+      });
+
+      if (signal.aborted) return {};
+
+      setDisplayedRows(result.rows);
+      return { total: result.total };
+    },
+    onClear: restoreUnsearchedRows,
+  }}
+  filter={{
+    open: filterOpen,
+    onOpen: openFilterEditor,
+  }}
+  sortAction={{
+    open: sortOpen,
+    onOpen: openSortEditor,
+  }}
+  viewSettings={{
+    onDensityChange: setDensity,
+  }}
+  criteria={<CriteriaSummary />}
+  criteriaVisibility={{
+    visible: criteriaVisible,
+    onVisibilityChange: requestCriteriaVisibility,
+  }}
+  collapsibleToolbar
+  fullScreen
+/>`,
+    },
     /* ---------------------------------------------------------------- */
     /* Coverage — what the grid claims about the rows it is not showing   */
     /* ---------------------------------------------------------------- */
