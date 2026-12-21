@@ -176,7 +176,16 @@ export type DataGridGroup = {
 };
 
 export type DataGridColumnPinning = Readonly<Record<string, "left" | "right">>;
+
+export interface DataGridColumnSearch {
+  label: string;
+  shortLabel?: string;
+  disabled?: boolean;
+}
+
 export interface DataGridColumn<Row> extends GridColumnSpec<Row> {
+  /** Optional metadata that makes this column searchable. */
+  search?: DataGridColumnSearch;
   /**
    * How the value is drawn. Returns nodes; there is no path here that takes a
    * string of markup, which makes raw HTML in a cell a type error rather than
@@ -235,20 +244,9 @@ export interface DataGridSavedView {
   summary?: DataGridSavedViewSummary;
 }
 
-/** A field or field group that the host makes available for searching. */
-export interface DataGridSearchField {
-  key: string;
-  label: string;
-
-  /** Compact label displayed in the search scope trigger. */
-  shortLabel?: string;
-
-  disabled?: boolean;
-}
-
 /** Host-controlled search field selection and permissions. */
 export interface DataGridSearchScopeConfig {
-  fields: readonly DataGridSearchField[];
+  /** Keys of the currently selected searchable columns. */
   selected: readonly string[];
 
   /** Behavior when no eligible fields are explicitly selected. */
@@ -279,6 +277,9 @@ export interface DataGridSearchRequest {
 export interface DataGridSearchResult {
   /** Total matching records, when known by the host. */
   total?: number;
+
+  /** Records matching the active filters before search, when known. */
+  filteredTotal?: number;
 }
 
 /** Configuration for the built-in search control. */
@@ -779,7 +780,7 @@ function collectFootnotes<Row>(
     if (!column.derived) continue;
     notes.push(
       `${column.header} is model output, not an observation. ` +
-        describeGridDerivation(column.derived),
+      describeGridDerivation(column.derived),
     );
     marks.set(column.key, notes.length);
   }
@@ -799,20 +800,28 @@ function collectFootnotes<Row>(
 }
 
 /**
- * Resolve the permitted fields for a search without introducing any
- * application-specific field names into the grid.
+ * Resolve permitted search fields from column metadata and host scope settings.
  */
-function getEffectiveSearchScope(scope?: DataGridSearchScopeConfig): {
+function getEffectiveSearchScope(
+  columns: readonly { key: string; search?: DataGridColumnSearch }[],
+  scope?: DataGridSearchScopeConfig,
+): {
   fields: readonly string[];
   blocked: boolean;
 } {
-  if (!scope) {
-    return { fields: [], blocked: false };
-  }
-
   const eligibleKeys = new Set(
-    scope.fields.filter((field) => !field.disabled).map((field) => field.key),
+    columns
+      .filter((column) => column.search && !column.search.disabled)
+      .map((column) => column.key),
   );
+
+  // Without explicit scope configuration, search all eligible columns.
+  if (!scope) {
+    return {
+      fields: [...eligibleKeys],
+      blocked: eligibleKeys.size === 0,
+    };
+  }
 
   const selected = [...new Set(scope.selected)].filter((key) => eligibleKeys.has(key));
 
@@ -906,16 +915,14 @@ function useToolbarPopoverPosition(
 
       const parentRect = offsetParent.getBoundingClientRect();
 
-      popover.style.left = `${
-        left - parentRect.left - offsetParent.clientLeft + offsetParent.scrollLeft
-      }px`;
+      popover.style.left = `${left - parentRect.left - offsetParent.clientLeft + offsetParent.scrollLeft
+        }px`;
 
-      popover.style.top = `${
-        Math.max(viewportPadding, top) -
+      popover.style.top = `${Math.max(viewportPadding, top) -
         parentRect.top -
         offsetParent.clientTop +
         offsetParent.scrollTop
-      }px`;
+        }px`;
 
       popover.style.right = "auto";
       popover.style.bottom = "auto";
@@ -1636,6 +1643,7 @@ export function DataGrid<Row>({
   const [searchPending, setSearchPending] = React.useState(false);
   const [searchError, setSearchError] = React.useState<string | null>(null);
   const [searchResultCount, setSearchResultCount] = React.useState<number | null>(null);
+  const [searchFilteredTotal, setSearchFilteredTotal] = React.useState<number | null>(null);
   const [searchHasSuccessfulResult, setSearchHasSuccessfulResult] = React.useState(false);
   const [searchRetryCount, setSearchRetryCount] = React.useState(0);
   const [searchScopeAnnouncement, setSearchScopeAnnouncement] = React.useState("");
@@ -1668,32 +1676,54 @@ export function DataGrid<Row>({
   const wasSearchOpenRef = React.useRef(false);
   const shouldRestoreSearchFocusRef = React.useRef(true);
 
-  const searchEnabled = search !== undefined;
   const searchScope = search?.scope;
-  const effectiveSearchScope = getEffectiveSearchScope(searchScope);
+
+  // Searchable fields are declared on individual column definitions.
+  const searchableColumns = columns.filter((column) => column.search !== undefined);
+
+  const selectableSearchFields = searchableColumns.map((column) => ({
+    key: column.key,
+    label: column.search!.label,
+    shortLabel: column.search!.shortLabel,
+    disabled: column.search!.disabled,
+  }));
+
+  // Search requires both an execution configuration and at least one
+  // enabled searchable column.
+  const searchEnabled =
+    search !== undefined && selectableSearchFields.some((field) => !field.disabled);
+
+  const effectiveSearchScope = getEffectiveSearchScope(columns, searchScope);
 
   const searchAuthorizationKey = JSON.stringify({
-    scoped: searchScope !== undefined,
-    fields:
-      searchScope?.fields
-        .filter((field) => !field.disabled)
-        .map((field) => field.key)
-        .sort() ?? [],
+    fields: selectableSearchFields
+      .map((field) => ({ key: field.key, disabled: field.disabled === true }))
+      .sort((a, b) => a.key.localeCompare(b.key)),
     zeroSelectedBehavior: searchScope?.zeroSelectedBehavior,
     blocked: effectiveSearchScope.blocked,
   });
 
-  const searchEffectScopeKey = searchScope?.rerunOnSelectionChange
-    ? JSON.stringify(effectiveSearchScope)
-    : "";
+  const hasExplicitSearchSelection =
+    searchScope?.selected.some((key) =>
+      selectableSearchFields.some((field) => field.key === key && !field.disabled),
+    ) ?? false;
+
+  const usesDefaultSearchScope =
+    searchScope?.zeroSelectedBehavior === "default" && !hasExplicitSearchSelection;
+
+  const searchEffectScopeKey =
+    searchScope?.rerunOnSelectionChange || usesDefaultSearchScope
+      ? JSON.stringify(effectiveSearchScope)
+      : "";
 
   const searchDebounceMs = Math.max(0, search?.debounceMs ?? 300);
 
   const previousSearchAuthorizationRef = React.useRef(searchAuthorizationKey);
+  const searchAuthorizationChangedRef = React.useRef(false);
 
-  const selectableSearchFields = searchScope?.fields ?? [];
-
-  const showSearchSettings = selectableSearchFields.filter((field) => !field.disabled).length > 1;
+  const showSearchSettings =
+    searchScope !== undefined &&
+    selectableSearchFields.filter((field) => !field.disabled).length > 1;
 
   const effectiveSelectedSearchFields = selectableSearchFields.filter(
     (field) => !field.disabled && effectiveSearchScope.fields.includes(field.key),
@@ -1781,15 +1811,15 @@ export function DataGrid<Row>({
 
   const toolbarTooltip = useGridToolbarTooltip(
     manageColumnsOpen ||
-      viewSettingsOpen ||
-      saveOptionsOpen ||
-      moreActionsOpen ||
-      searchSettingsOpen ||
-      customViewActionKey !== null ||
-      Boolean(sortMenu) ||
-      Boolean(activeSubmenu) ||
-      Boolean(filter?.open) ||
-      Boolean(sortAction?.open),
+    viewSettingsOpen ||
+    saveOptionsOpen ||
+    moreActionsOpen ||
+    searchSettingsOpen ||
+    customViewActionKey !== null ||
+    Boolean(sortMenu) ||
+    Boolean(activeSubmenu) ||
+    Boolean(filter?.open) ||
+    Boolean(sortAction?.open),
     moreViewsOpen,
   );
 
@@ -2006,6 +2036,7 @@ export function DataGrid<Row>({
       setSearchPending(false);
       setSearchError(null);
       setSearchResultCount(null);
+      setSearchFilteredTotal(null);
       setSearchHasSuccessfulResult(false);
       setSearchScopeAnnouncement("");
 
@@ -2030,6 +2061,7 @@ export function DataGrid<Row>({
     setSearchPending(false);
     setSearchError(null);
     setSearchResultCount(null);
+    setSearchFilteredTotal(null);
     setSearchHasSuccessfulResult(false);
     setSearchScopeAnnouncement("");
 
@@ -2043,12 +2075,13 @@ export function DataGrid<Row>({
     }
 
     previousSearchAuthorizationRef.current = searchAuthorizationKey;
-
+    searchAuthorizationChangedRef.current = true;
     searchAbortRef.current?.abort();
 
-    setSearchPending(searchEnabled && searchQuery.trim().length > 0);
+    setSearchPending(false);
     setSearchError(null);
     setSearchResultCount(null);
+    setSearchFilteredTotal(null);
     setSearchHasSuccessfulResult(false);
 
     searchConfigRef.current?.onClear();
@@ -2064,20 +2097,23 @@ export function DataGrid<Row>({
   // Execute only the latest permitted search.
   React.useEffect(() => {
     const config = searchConfigRef.current;
+    const authorizationChanged = searchAuthorizationChangedRef.current;
+
+    searchAuthorizationChangedRef.current = false;
 
     searchAbortRef.current?.abort();
 
-    setSearchError(null);
-
     const query = searchQuery.trim();
+
+    setSearchPending(authorizationChanged && searchEnabled && query.length > 0);
+    setSearchError(null);
 
     if (!searchEnabled || !config || !query) {
       setSearchPending(false);
       setSearchResultCount(null);
+      setSearchFilteredTotal(null);
       return;
     }
-
-    setSearchPending(true);
 
     const controller = new AbortController();
 
@@ -2090,13 +2126,15 @@ export function DataGrid<Row>({
 
       if (!currentConfig) return;
 
-      const scope = getEffectiveSearchScope(currentConfig.scope);
+      const scope = getEffectiveSearchScope(columns, currentConfig.scope);
 
       if (scope.blocked) {
         setSearchError("No permitted search fields are available.");
         setSearchPending(false);
         return;
       }
+
+      setSearchPending(true);
 
       try {
         const result = await currentConfig.onSearch({
@@ -2108,6 +2146,7 @@ export function DataGrid<Row>({
         if (controller.signal.aborted) return;
 
         setSearchResultCount(result.total ?? null);
+        setSearchFilteredTotal(result.filteredTotal ?? null);
         setSearchHasSuccessfulResult(true);
         setSearchError(null);
       } catch {
@@ -2157,31 +2196,6 @@ export function DataGrid<Row>({
     wasSearchOpenRef.current = searchOpen;
   }, [searchOpen]);
 
-  // Dismiss search settings when clicking outside the settings controls.
-  React.useEffect(() => {
-    if (!searchOpen || !searchSettingsOpen) return;
-
-    const handleOutsidePointer = (event: PointerEvent) => {
-      const target = event.target;
-
-      if (!(target instanceof Node)) return;
-
-      const settingsPopover = searchContainerRef.current?.querySelector(
-        ".zb-grid__search-settings",
-      );
-
-      if (settingsPopover?.contains(target)) return;
-      if (searchSettingsTriggerRef.current?.contains(target)) return;
-
-      setSearchSettingsOpen(false);
-    };
-
-    document.addEventListener("pointerdown", handleOutsidePointer);
-
-    return () => {
-      document.removeEventListener("pointerdown", handleOutsidePointer);
-    };
-  }, [searchOpen, searchSettingsOpen]);
 
   const handleSearchQueryChange = (query: string) => {
     if (query === searchQuery) return;
@@ -2194,6 +2208,7 @@ export function DataGrid<Row>({
 
     if (!query.trim()) {
       setSearchResultCount(null);
+      setSearchFilteredTotal(null);
       setSearchHasSuccessfulResult(false);
       searchConfigRef.current?.onClear();
     }
@@ -2212,6 +2227,46 @@ export function DataGrid<Row>({
     setSearchOpen(false);
   };
 
+  // Close an empty search when clicking outside.
+  // Keep a non-empty search open so its query and results remain available.
+  // Close the popover first. A later outside click closes search.
+  React.useEffect(() => {
+    if (!searchOpen) return;
+
+    const handleOutsidePointer = (event: PointerEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node)) return;
+
+      // Ignore clicks inside the popover or on its trigger.
+      if (
+        searchSettingsPopoverRef.current?.contains(target) ||
+        searchSettingsTriggerRef.current?.contains(target)
+      ) {
+        return;
+      }
+
+      if (searchSettingsOpen) {
+        setSearchSettingsOpen(false);
+        return;
+      }
+
+      // Keep search open for clicks inside the bar.
+      if (searchContainerRef.current?.contains(target)) return;
+
+      // Close search without moving focus away from the clicked element.
+      shouldRestoreSearchFocusRef.current = false;
+      handleSearchQueryChange("");
+      setSearchOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointer);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+    };
+  }, [searchOpen, searchQuery, searchSettingsOpen]);
+
   const handleRetrySearch = () => {
     if (!searchQuery.trim()) return;
 
@@ -2228,13 +2283,15 @@ export function DataGrid<Row>({
     if (!scope) return;
 
     const eligibleKeys = new Set(
-      scope.fields.filter((field) => !field.disabled).map((field) => field.key),
+      searchableColumns
+        .filter((column) => column.search && !column.search.disabled)
+        .map((column) => column.key),
     );
 
     if (!eligibleKeys.has(key)) return;
 
     const nextSelected = new Set(
-      scope.selected.filter((selectedKey) => eligibleKeys.has(selectedKey)),
+      effectiveSearchScope.fields.filter((selectedKey) => eligibleKeys.has(selectedKey)),
     );
 
     if (checked) {
@@ -2279,10 +2336,10 @@ export function DataGrid<Row>({
 
     const items = activeMenu
       ? Array.from(
-          activeMenu.querySelectorAll<HTMLButtonElement>(
-            '[role="menuitem"], [role="menuitemradio"]',
-          ),
-        ).filter((item) => !item.disabled)
+        activeMenu.querySelectorAll<HTMLButtonElement>(
+          '[role="menuitem"], [role="menuitemradio"]',
+        ),
+      ).filter((item) => !item.disabled)
       : [];
 
     if (event.key === "Escape") {
@@ -2483,7 +2540,7 @@ export function DataGrid<Row>({
 
       setPinOffsets((current) =>
         current.length === legacyOffsets.length &&
-        current.every((value, index) => value === legacyOffsets[index])
+          current.every((value, index) => value === legacyOffsets[index])
           ? current
           : legacyOffsets,
       );
@@ -2539,10 +2596,10 @@ export function DataGrid<Row>({
 
   const displayedCoverage = suppressUnsearchedRows
     ? {
-        ...coverage,
-        shown: 0,
-        total: "unknown" as const,
-      }
+      ...coverage,
+      shown: 0,
+      total: "unknown" as const,
+    }
     : coverage;
 
   const keys = React.useMemo(() => ordered.map(rowKey), [ordered, rowKey]);
@@ -2762,15 +2819,15 @@ export function DataGrid<Row>({
     columnPinning === undefined
       ? visibleColumns.slice(0, pinned).map((column) => column.key)
       : visibleColumns
-          .filter((column) => columnPinning[column.key] === "left")
-          .map((column) => column.key);
+        .filter((column) => columnPinning[column.key] === "left")
+        .map((column) => column.key);
 
   const rightPinnedKeys =
     columnPinning === undefined
       ? []
       : visibleColumns
-          .filter((column) => columnPinning[column.key] === "right")
-          .map((column) => column.key);
+        .filter((column) => columnPinning[column.key] === "right")
+        .map((column) => column.key);
 
   const leftPinEdgeKey = leftPinnedKeys.at(-1);
   const rightPinEdgeKey = rightPinnedKeys[0];
@@ -2955,7 +3012,11 @@ export function DataGrid<Row>({
       <p className="zb-grid__search-status-title">No Matching Records</p>
 
       <p className="zb-grid__search-status-description">
-        Try a different search term or broaden your search.
+        No {coverage.noun ?? "records"} match “{searchQuery.trim()}”.
+        {searchFilteredTotal !== null && searchFilteredTotal > 0
+          ? ` Records matching your filters before search: ${searchFilteredTotal}.`
+          : ""}
+        {" "}Try another spelling or clear the search.
       </p>
 
       <button type="button" className="zb-grid__search-status-action" onClick={handleClearSearch}>
@@ -3613,29 +3674,29 @@ export function DataGrid<Row>({
       ) : null}
 
       {toolbar != null ||
-      filterPanel != null ||
-      effectiveCriteriaVisible ||
-      hideableColumns.length > 0 ||
-      hasSavedViews ||
-      searchEnabled ||
-      filter != null ||
-      sortAction != null ||
-      viewSettings != null ||
-      fullScreenActive ||
-      fullScreen ||
-      collapsibleToolbar ||
-      criteriaVisibility != null ? (
+        filterPanel != null ||
+        effectiveCriteriaVisible ||
+        hideableColumns.length > 0 ||
+        hasSavedViews ||
+        searchEnabled ||
+        filter != null ||
+        sortAction != null ||
+        viewSettings != null ||
+        fullScreenActive ||
+        fullScreen ||
+        collapsibleToolbar ||
+        criteriaVisibility != null ? (
         <div className="zb-grid__controls">
           {hasSavedViews ||
-          (saveChanges?.modified && saveChanges.canSave !== false) ||
-          collapsibleToolbar ||
-          searchEnabled ||
-          filter != null ||
-          sortAction != null ||
-          viewSettings != null ||
-          fullScreen ||
-          criteriaVisibility != null ||
-          hideableColumns.length > 0 ? (
+            (saveChanges?.modified && saveChanges.canSave !== false) ||
+            collapsibleToolbar ||
+            searchEnabled ||
+            filter != null ||
+            sortAction != null ||
+            viewSettings != null ||
+            fullScreen ||
+            criteriaVisibility != null ||
+            hideableColumns.length > 0 ? (
             <div
               ref={toolbarMainRef}
               onFocusCapture={(event) => {
@@ -4395,15 +4456,17 @@ export function DataGrid<Row>({
                             </button>
                           ) : null}
 
-                          <button
-                            type="button"
-                            className="zb-grid__search-clear"
-                            aria-label="Close Search"
-                            data-grid-tooltip="Close Search"
-                            onClick={handleCloseSearch}
-                          >
-                            <X size={14} aria-hidden="true" />
-                          </button>
+                          {searchQuery.length > 0 ? (
+                            <button
+                              type="button"
+                              className="zb-grid__search-clear"
+                              aria-label="Clear Search"
+                              data-grid-tooltip="Clear Search"
+                              onClick={handleClearSearch}
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          ) : null}
                         </div>
 
                         {searchSettingsOpen && showSearchSettings && searchScope ? (
@@ -4420,7 +4483,7 @@ export function DataGrid<Row>({
                                   <label key={field.key} className="zb-grid__search-scope-option">
                                     <input
                                       type="checkbox"
-                                      checked={searchScope.selected.includes(field.key)}
+                                      checked={effectiveSearchScope.fields.includes(field.key)}
                                       disabled={field.disabled}
                                       onChange={(event) =>
                                         handleSearchScopeToggle(field.key, event.target.checked)
@@ -4474,12 +4537,12 @@ export function DataGrid<Row>({
                 ) : null}
 
                 {toolbarExpanded &&
-                (showFilterAction || showSortAction || showSearchAction) &&
-                (showFullScreenAction ||
-                  viewSettings != null ||
-                  showCriteriaAction ||
-                  showStandaloneManageColumns ||
-                  hasMoreActions) ? (
+                  (showFilterAction || showSortAction || showSearchAction) &&
+                  (showFullScreenAction ||
+                    viewSettings != null ||
+                    showCriteriaAction ||
+                    showStandaloneManageColumns ||
+                    hasMoreActions) ? (
                   <span className="zb-grid__toolbar-divider" aria-hidden="true" />
                 ) : null}
 
@@ -4549,7 +4612,7 @@ export function DataGrid<Row>({
                           const items = Array.from(
                             event.currentTarget.querySelectorAll<HTMLButtonElement>(
                               '[role="menuitem"]:not(:disabled), ' +
-                                '[role="menuitemradio"]:not(:disabled)',
+                              '[role="menuitemradio"]:not(:disabled)',
                             ),
                           );
 
@@ -5304,7 +5367,7 @@ export function DataGrid<Row>({
                       className="zb-grid__emptycontent"
                       role={
                         React.isValidElement(resolvedEmpty) &&
-                        (resolvedEmpty.props as { role?: string }).role
+                          (resolvedEmpty.props as { role?: string }).role
                           ? undefined
                           : "status"
                       }
@@ -5494,340 +5557,340 @@ export function DataGrid<Row>({
 
       {sortMenu
         ? createPortal(
-            <div
-              ref={sortMenuRef}
-              className="zb-menu zb-menu--anchored"
-              role="menu"
-              tabIndex={-1}
-              aria-label="Column actions"
-              aria-orientation="vertical"
-              onKeyDown={handleSortMenuKeyDown}
-              style={{
-                position: "fixed",
-                left: sortMenu.x,
-                top: sortMenu.y,
-              }}
-            >
-              <div className="zb-menu__list">
-                {canFilter && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="zb-menu__item"
-                    onClick={() => {
-                      if (!menuColumn) return;
-                      closeSortMenu(false);
-                      onFilterColumn?.(menuColumn.key);
-                    }}
-                  >
-                    <span className="zb-menu__icon" aria-hidden="true">
-                      <Filter size={16} strokeWidth={1.8} />
-                    </span>
-                    <span className="zb-menu__label">Filter</span>
-                    <span className="zb-menu__shortcut" />
-                  </button>
-                )}
-
-                {canGroup && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-submenu="group"
-                    aria-haspopup="menu"
-                    aria-expanded={activeSubmenu?.type === "group"}
-                    className="zb-menu__item"
-                    onClick={(event) => openSubmenu("group", event.currentTarget)}
-                  >
-                    <Layers size={16} strokeWidth={1.8} />
-                    <span className="zb-menu__label">Group</span>
-                    <span className="zb-menu__chevron" aria-hidden="true">
-                      <ChevronRight size={16} strokeWidth={2} />
-                    </span>
-                  </button>
-                )}
-
-                {canSort && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-submenu="sort"
-                    aria-haspopup="menu"
-                    aria-expanded={activeSubmenu?.type === "sort"}
-                    className="zb-menu__item"
-                    onClick={(event) => openSubmenu("sort", event.currentTarget)}
-                  >
-                    <ArrowDownUp size={16} strokeWidth={1.8} />
-                    <span className="zb-menu__label">Sort</span>
-                    <span className="zb-menu__chevron" aria-hidden="true">
-                      <ChevronRight size={16} strokeWidth={2} />
-                    </span>
-                  </button>
-                )}
-
-                {canPin && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    data-submenu="pin"
-                    aria-haspopup="menu"
-                    aria-expanded={activeSubmenu?.type === "pin"}
-                    className="zb-menu__item"
-                    onClick={(event) => openSubmenu("pin", event.currentTarget)}
-                  >
-                    <Pin size={16} strokeWidth={1.8} />
-                    <span className="zb-menu__label">Pin column</span>
-                    <span className="zb-menu__chevron" aria-hidden="true">
-                      <ChevronRight size={16} strokeWidth={2} />
-                    </span>
-                  </button>
-                )}
-
-                {canHide && <div className="zb-menu__separator" role="separator" />}
-
-                <button type="button" role="menuitem" className="zb-menu__item">
-                  <RotateCcw size={16} strokeWidth={1.8} />
-                  <span className="zb-menu__label">Reset column width</span>
+          <div
+            ref={sortMenuRef}
+            className="zb-menu zb-menu--anchored"
+            role="menu"
+            tabIndex={-1}
+            aria-label="Column actions"
+            aria-orientation="vertical"
+            onKeyDown={handleSortMenuKeyDown}
+            style={{
+              position: "fixed",
+              left: sortMenu.x,
+              top: sortMenu.y,
+            }}
+          >
+            <div className="zb-menu__list">
+              {canFilter && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="zb-menu__item"
+                  onClick={() => {
+                    if (!menuColumn) return;
+                    closeSortMenu(false);
+                    onFilterColumn?.(menuColumn.key);
+                  }}
+                >
+                  <span className="zb-menu__icon" aria-hidden="true">
+                    <Filter size={16} strokeWidth={1.8} />
+                  </span>
+                  <span className="zb-menu__label">Filter</span>
                   <span className="zb-menu__shortcut" />
                 </button>
+              )}
 
-                {canHide && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="zb-menu__item"
-                    onClick={() => {
-                      if (!menuColumn || !menuColumn.hideable || visibleColumns.length <= 1) {
-                        return;
-                      }
+              {canGroup && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-submenu="group"
+                  aria-haspopup="menu"
+                  aria-expanded={activeSubmenu?.type === "group"}
+                  className="zb-menu__item"
+                  onClick={(event) => openSubmenu("group", event.currentTarget)}
+                >
+                  <Layers size={16} strokeWidth={1.8} />
+                  <span className="zb-menu__label">Group</span>
+                  <span className="zb-menu__chevron" aria-hidden="true">
+                    <ChevronRight size={16} strokeWidth={2} />
+                  </span>
+                </button>
+              )}
 
-                      if (cursorKey.column === menuColumn.key) {
-                        wantsFocus.current = true;
-                      }
+              {canSort && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-submenu="sort"
+                  aria-haspopup="menu"
+                  aria-expanded={activeSubmenu?.type === "sort"}
+                  className="zb-menu__item"
+                  onClick={(event) => openSubmenu("sort", event.currentTarget)}
+                >
+                  <ArrowDownUp size={16} strokeWidth={1.8} />
+                  <span className="zb-menu__label">Sort</span>
+                  <span className="zb-menu__chevron" aria-hidden="true">
+                    <ChevronRight size={16} strokeWidth={2} />
+                  </span>
+                </button>
+              )}
 
-                      setHiddenColumnKeys((current) => {
-                        const next = new Set(current);
-                        next.add(menuColumn.key);
-                        return next;
-                      });
-                    }}
-                  >
-                    <EyeOff size={16} strokeWidth={1.8} />
-                    <span className="zb-menu__label">Hide column</span>
-                    <span className="zb-menu__shortcut" />
-                  </button>
-                )}
-              </div>
-            </div>,
-            document.body,
-          )
+              {canPin && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-submenu="pin"
+                  aria-haspopup="menu"
+                  aria-expanded={activeSubmenu?.type === "pin"}
+                  className="zb-menu__item"
+                  onClick={(event) => openSubmenu("pin", event.currentTarget)}
+                >
+                  <Pin size={16} strokeWidth={1.8} />
+                  <span className="zb-menu__label">Pin column</span>
+                  <span className="zb-menu__chevron" aria-hidden="true">
+                    <ChevronRight size={16} strokeWidth={2} />
+                  </span>
+                </button>
+              )}
+
+              {canHide && <div className="zb-menu__separator" role="separator" />}
+
+              <button type="button" role="menuitem" className="zb-menu__item">
+                <RotateCcw size={16} strokeWidth={1.8} />
+                <span className="zb-menu__label">Reset column width</span>
+                <span className="zb-menu__shortcut" />
+              </button>
+
+              {canHide && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="zb-menu__item"
+                  onClick={() => {
+                    if (!menuColumn || !menuColumn.hideable || visibleColumns.length <= 1) {
+                      return;
+                    }
+
+                    if (cursorKey.column === menuColumn.key) {
+                      wantsFocus.current = true;
+                    }
+
+                    setHiddenColumnKeys((current) => {
+                      const next = new Set(current);
+                      next.add(menuColumn.key);
+                      return next;
+                    });
+                  }}
+                >
+                  <EyeOff size={16} strokeWidth={1.8} />
+                  <span className="zb-menu__label">Hide column</span>
+                  <span className="zb-menu__shortcut" />
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )
         : null}
       {activeSubmenu && menuColumn
         ? createPortal(
-            <div
-              ref={sortSubmenuRef}
-              className="zb-menu zb-menu--sub"
-              role="menu"
-              tabIndex={-1}
-              onKeyDown={handleSortMenuKeyDown}
-              aria-label={`${activeSubmenu.type} options`}
-              aria-orientation="vertical"
-              style={{
-                position: "fixed",
-                left: activeSubmenu.x,
-                top: activeSubmenu.y,
-              }}
-            >
-              <div className="zb-menu__list">
-                {activeSubmenu.type === "sort" && canSort && (
-                  <>
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitem"
-                      onClick={() => setMenuSortDirection("ascending")}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <ArrowUp size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">Low to high</span>
-                      <span className="zb-menu__shortcut">
-                        {menuSortDirection === "ascending" ? "✓" : ""}
-                      </span>
-                    </button>
+          <div
+            ref={sortSubmenuRef}
+            className="zb-menu zb-menu--sub"
+            role="menu"
+            tabIndex={-1}
+            onKeyDown={handleSortMenuKeyDown}
+            aria-label={`${activeSubmenu.type} options`}
+            aria-orientation="vertical"
+            style={{
+              position: "fixed",
+              left: activeSubmenu.x,
+              top: activeSubmenu.y,
+            }}
+          >
+            <div className="zb-menu__list">
+              {activeSubmenu.type === "sort" && canSort && (
+                <>
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitem"
+                    onClick={() => setMenuSortDirection("ascending")}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <ArrowUp size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">Low to high</span>
+                    <span className="zb-menu__shortcut">
+                      {menuSortDirection === "ascending" ? "✓" : ""}
+                    </span>
+                  </button>
 
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitem"
-                      onClick={() => setMenuSortDirection("descending")}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <ArrowDown size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">High to low</span>
-                      <span className="zb-menu__shortcut">
-                        {menuSortDirection === "descending" ? "✓" : ""}
-                      </span>
-                    </button>
-                    {canClearSort && (
-                      <>
-                        <div className="zb-menu__separator" role="separator" />
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitem"
+                    onClick={() => setMenuSortDirection("descending")}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <ArrowDown size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">High to low</span>
+                    <span className="zb-menu__shortcut">
+                      {menuSortDirection === "descending" ? "✓" : ""}
+                    </span>
+                  </button>
+                  {canClearSort && (
+                    <>
+                      <div className="zb-menu__separator" role="separator" />
 
-                        <button
-                          type="button"
-                          className="zb-menu__item"
-                          role="menuitem"
-                          onClick={clearMenuSort}
-                        >
-                          <span className="zb-menu__icon" aria-hidden="true">
-                            <X size={16} strokeWidth={1.8} />
-                          </span>
-                          <span className="zb-menu__label">Clear sort</span>
-                          <span className="zb-menu__shortcut" />
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-                {activeSubmenu.type === "group" && canGroup && (
-                  <>
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitemradio"
-                      aria-checked={
-                        group?.key === menuColumn?.key && group.direction === "ascending"
+                      <button
+                        type="button"
+                        className="zb-menu__item"
+                        role="menuitem"
+                        onClick={clearMenuSort}
+                      >
+                        <span className="zb-menu__icon" aria-hidden="true">
+                          <X size={16} strokeWidth={1.8} />
+                        </span>
+                        <span className="zb-menu__label">Clear sort</span>
+                        <span className="zb-menu__shortcut" />
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+              {activeSubmenu.type === "group" && canGroup && (
+                <>
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitemradio"
+                    aria-checked={
+                      group?.key === menuColumn?.key && group.direction === "ascending"
+                    }
+                    onClick={() => {
+                      if (menuColumn) {
+                        onGroupChange?.({ key: menuColumn.key, direction: "ascending" });
                       }
-                      onClick={() => {
-                        if (menuColumn) {
-                          onGroupChange?.({ key: menuColumn.key, direction: "ascending" });
-                        }
-                      }}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <ArrowDown size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">A to Z</span>
-                      <span className="zb-menu__shortcut">
-                        {group?.key === menuColumn?.key && group.direction === "ascending"
-                          ? "✓"
-                          : ""}
-                      </span>
-                    </button>
+                    }}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <ArrowDown size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">A to Z</span>
+                    <span className="zb-menu__shortcut">
+                      {group?.key === menuColumn?.key && group.direction === "ascending"
+                        ? "✓"
+                        : ""}
+                    </span>
+                  </button>
 
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitemradio"
-                      aria-checked={
-                        group?.key === menuColumn?.key && group.direction === "descending"
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitemradio"
+                    aria-checked={
+                      group?.key === menuColumn?.key && group.direction === "descending"
+                    }
+                    onClick={() => {
+                      if (menuColumn) {
+                        onGroupChange?.({ key: menuColumn.key, direction: "descending" });
                       }
-                      onClick={() => {
-                        if (menuColumn) {
-                          onGroupChange?.({ key: menuColumn.key, direction: "descending" });
-                        }
-                      }}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <ArrowUp size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">Z to A</span>
-                      <span className="zb-menu__shortcut">
-                        {group?.key === menuColumn?.key && group.direction === "descending"
-                          ? "✓"
-                          : ""}
-                      </span>
-                    </button>
+                    }}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <ArrowUp size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">Z to A</span>
+                    <span className="zb-menu__shortcut">
+                      {group?.key === menuColumn?.key && group.direction === "descending"
+                        ? "✓"
+                        : ""}
+                    </span>
+                  </button>
 
-                    {canClearGroup && (
-                      <>
-                        <div className="zb-menu__separator" role="separator" />
-                        <button
-                          type="button"
-                          className="zb-menu__item"
-                          role="menuitem"
-                          onClick={() => onGroupChange?.(null)}
-                        >
-                          <span className="zb-menu__icon" aria-hidden="true">
-                            <X size={16} strokeWidth={1.8} />
-                          </span>
-                          <span className="zb-menu__label">Clear group</span>
-                          <span className="zb-menu__shortcut" />
-                        </button>
-                      </>
-                    )}
-                  </>
-                )}
-                {activeSubmenu.type === "pin" && canPin && (
-                  <>
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitemradio"
-                      aria-checked={currentPin === "left"}
-                      onClick={() => {
-                        if (menuColumn) {
-                          onColumnPinningChange?.({
-                            ...columnPinning,
-                            [menuColumn.key]: "left",
-                          });
-                        }
-                      }}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <ArrowLeft size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">Pin left</span>
-                      <span className="zb-menu__shortcut">{currentPin === "left" ? "✓" : ""}</span>
-                    </button>
+                  {canClearGroup && (
+                    <>
+                      <div className="zb-menu__separator" role="separator" />
+                      <button
+                        type="button"
+                        className="zb-menu__item"
+                        role="menuitem"
+                        onClick={() => onGroupChange?.(null)}
+                      >
+                        <span className="zb-menu__icon" aria-hidden="true">
+                          <X size={16} strokeWidth={1.8} />
+                        </span>
+                        <span className="zb-menu__label">Clear group</span>
+                        <span className="zb-menu__shortcut" />
+                      </button>
+                    </>
+                  )}
+                </>
+              )}
+              {activeSubmenu.type === "pin" && canPin && (
+                <>
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitemradio"
+                    aria-checked={currentPin === "left"}
+                    onClick={() => {
+                      if (menuColumn) {
+                        onColumnPinningChange?.({
+                          ...columnPinning,
+                          [menuColumn.key]: "left",
+                        });
+                      }
+                    }}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <ArrowLeft size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">Pin left</span>
+                    <span className="zb-menu__shortcut">{currentPin === "left" ? "✓" : ""}</span>
+                  </button>
 
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitemradio"
-                      aria-checked={currentPin === "right"}
-                      onClick={() => {
-                        if (menuColumn) {
-                          onColumnPinningChange?.({
-                            ...columnPinning,
-                            [menuColumn.key]: "right",
-                          });
-                        }
-                      }}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <ArrowRight size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">Pin right</span>
-                      <span className="zb-menu__shortcut">{currentPin === "right" ? "✓" : ""}</span>
-                    </button>
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitemradio"
+                    aria-checked={currentPin === "right"}
+                    onClick={() => {
+                      if (menuColumn) {
+                        onColumnPinningChange?.({
+                          ...columnPinning,
+                          [menuColumn.key]: "right",
+                        });
+                      }
+                    }}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <ArrowRight size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">Pin right</span>
+                    <span className="zb-menu__shortcut">{currentPin === "right" ? "✓" : ""}</span>
+                  </button>
 
-                    <div className="zb-menu__separator" role="separator" />
+                  <div className="zb-menu__separator" role="separator" />
 
-                    <button
-                      type="button"
-                      className="zb-menu__item"
-                      role="menuitem"
-                      onClick={() => {
-                        if (menuColumn) {
-                          const nextPinning = { ...columnPinning };
-                          delete nextPinning[menuColumn.key];
-                          onColumnPinningChange?.(nextPinning);
-                        }
-                      }}
-                    >
-                      <span className="zb-menu__icon" aria-hidden="true">
-                        <PinOff size={16} strokeWidth={1.8} />
-                      </span>
-                      <span className="zb-menu__label">Unpin column</span>
-                      <span className="zb-menu__shortcut" />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>,
-            document.body,
-          )
+                  <button
+                    type="button"
+                    className="zb-menu__item"
+                    role="menuitem"
+                    onClick={() => {
+                      if (menuColumn) {
+                        const nextPinning = { ...columnPinning };
+                        delete nextPinning[menuColumn.key];
+                        onColumnPinningChange?.(nextPinning);
+                      }
+                    }}
+                  >
+                    <span className="zb-menu__icon" aria-hidden="true">
+                      <PinOff size={16} strokeWidth={1.8} />
+                    </span>
+                    <span className="zb-menu__label">Unpin column</span>
+                    <span className="zb-menu__shortcut" />
+                  </button>
+                </>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )
         : null}
       <dialog
         ref={manageColumnsDialogRef}
@@ -6415,46 +6478,46 @@ function useGridToolbarTooltip(blocked: boolean, moreViewsOpen: boolean) {
   const content =
     tooltip && !tooltipBlocked && typeof document !== "undefined"
       ? createPortal(
-          <div
-            ref={tooltipRef}
-            id={tooltipId}
-            role="tooltip"
-            className={
-              tooltip.summary ? "zb-grid__tooltip zb-grid__view-summary" : "zb-grid__tooltip"
+        <div
+          ref={tooltipRef}
+          id={tooltipId}
+          role="tooltip"
+          className={
+            tooltip.summary ? "zb-grid__tooltip zb-grid__view-summary" : "zb-grid__tooltip"
+          }
+          style={{ visibility: "hidden" }}
+          onPointerEnter={clearHideTimer}
+          onPointerLeave={() => {
+            if (
+              focusedTriggerRef.current === tooltip.trigger ||
+              hoveredTriggerRef.current === tooltip.trigger
+            ) {
+              return;
             }
-            style={{ visibility: "hidden" }}
-            onPointerEnter={clearHideTimer}
-            onPointerLeave={() => {
-              if (
-                focusedTriggerRef.current === tooltip.trigger ||
-                hoveredTriggerRef.current === tooltip.trigger
-              ) {
-                return;
-              }
 
-              scheduleHide();
-            }}
-          >
-            {tooltip.summary ? (
-              <SavedViewSummaryContent
-                label={tooltip.label}
-                summary={tooltip.summary}
-                warning={tooltip.trigger.getAttribute("aria-description") ?? undefined}
-              />
-            ) : (
-              <>
-                <span>{tooltip.label}</span>
-                {tooltip.shortcut ? (
-                  <>
-                    {" "}
-                    <span className="zb-grid__tooltip-shortcut">{tooltip.shortcut}</span>
-                  </>
-                ) : null}
-              </>
-            )}
-          </div>,
-          document.body,
-        )
+            scheduleHide();
+          }}
+        >
+          {tooltip.summary ? (
+            <SavedViewSummaryContent
+              label={tooltip.label}
+              summary={tooltip.summary}
+              warning={tooltip.trigger.getAttribute("aria-description") ?? undefined}
+            />
+          ) : (
+            <>
+              <span>{tooltip.label}</span>
+              {tooltip.shortcut ? (
+                <>
+                  {" "}
+                  <span className="zb-grid__tooltip-shortcut">{tooltip.shortcut}</span>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>,
+        document.body,
+      )
       : null;
 
   return {
