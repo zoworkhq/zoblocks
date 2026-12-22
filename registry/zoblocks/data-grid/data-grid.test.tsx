@@ -1757,7 +1757,7 @@ describe("selection, and what a bulk action may reach", () => {
         {...base}
         coverage={CASELOAD_COVERAGE}
         selectedKeys={[]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
         identify={(row) => ({ primary: row.name, secondary: `MRN ${row.mrn}` })}
       />,
     );
@@ -1772,7 +1772,7 @@ describe("selection, and what a bulk action may reach", () => {
         {...base}
         coverage={CASELOAD_COVERAGE}
         selectedKeys={[]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
       />,
     );
     // 6 on screen, 312 in the caseload. A checkbox that silently meant 312 is
@@ -1821,7 +1821,7 @@ describe("selection, and what a bulk action may reach", () => {
         {...base}
         coverage={CASELOAD_COVERAGE}
         selectedKeys={[]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
         bulkActions={() => <button type="button">Assign clinician</button>}
       />,
     );
@@ -1842,7 +1842,7 @@ describe("selection, and what a bulk action may reach", () => {
         {...base}
         coverage={CASELOAD_COVERAGE}
         selectedKeys={["4471902", "3320145"]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
         bulkActions={(rows) => <button type="button">Assign {rows.length}</button>}
       />,
     );
@@ -1874,7 +1874,7 @@ describe("the pinned column, measured rather than guessed", () => {
         coverage={CASELOAD_COVERAGE}
         pinnedColumns={1}
         selectedKeys={[]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
         bulkActions={() => null}
       />,
     );
@@ -1896,7 +1896,7 @@ describe("the pinned column, measured rather than guessed", () => {
       coverage: CASELOAD_COVERAGE,
       pinnedColumns: 1,
       selectedKeys: [] as readonly string[],
-      onSelectionChange: () => { },
+      onSelectionChange: () => {},
       bulkActions: () => null,
     };
     const { rerender } = render(<DataGrid {...props} density="regular" />);
@@ -1965,7 +1965,7 @@ describe("the pinned column, measured rather than guessed", () => {
         coverage={CASELOAD_COVERAGE}
         columnPinning={{ phq9: "right" }}
         selectedKeys={[]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
         bulkActions={() => null}
       />,
     );
@@ -2121,7 +2121,7 @@ describe("the controls a mouse reaches", () => {
         {...base}
         coverage={CASELOAD_COVERAGE}
         selectedKeys={[CASELOAD[0]?.mrn ?? ""]}
-        onSelectionChange={() => { }}
+        onSelectionChange={() => {}}
         bulkActions={() => null}
       />,
     );
@@ -2148,9 +2148,9 @@ describe("the sentinel, once something actually crosses it", () => {
       constructor(callback: IntersectionObserverCallback) {
         calls.push(callback);
       }
-      observe() { }
-      disconnect() { }
-      unobserve() { }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
       takeRecords() {
         return [];
       }
@@ -2266,7 +2266,7 @@ describe("the end of the list, rather than a page number", () => {
       <DataGrid
         {...base}
         coverage={{ ...CASELOAD_COVERAGE, shown: 6 }}
-        onReachEnd={() => { }}
+        onReachEnd={() => {}}
         loadingMore
       />,
     );
@@ -3844,7 +3844,7 @@ describe("toolbar and criteria layout", () => {
         criteria={<span>Active criteria</span>}
         filterPanel={<div>Filter editor</div>}
         arrivals={ARRIVALS}
-        onAdmitArrivals={() => { }}
+        onAdmitArrivals={() => {}}
       />,
     );
 
@@ -4237,7 +4237,7 @@ describe("built-in search", () => {
     expect(input).toHaveAttribute("placeholder", "Search records...");
   });
 
-  it("opens search without focusing the input on mouse activation", async () => {
+  it("opens search and focuses the input on mouse activation", async () => {
     const user = userEvent.setup();
 
     render(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
@@ -4249,10 +4249,6 @@ describe("built-in search", () => {
     });
 
     expect(input).toBeInTheDocument();
-    expect(input).not.toHaveFocus();
-
-    await user.click(input);
-
     expect(input).toHaveFocus();
   });
 
@@ -4281,7 +4277,7 @@ describe("built-in search", () => {
     expect(onClear).not.toHaveBeenCalled();
   });
 
-  it("cancels a scheduled search when closed before debounce", async () => {
+  it("keeps a scheduled search when clicking outside before debounce", async () => {
     vi.useFakeTimers();
 
     const onSearch = vi.fn(() => ({ total: 6 }));
@@ -4305,9 +4301,10 @@ describe("built-in search", () => {
 
     await advanceSearchTime(500);
 
-    expect(onSearch).not.toHaveBeenCalled();
-    expect(onClear).toHaveBeenCalledTimes(1);
-    expect(input).not.toBeInTheDocument();
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onClear).not.toHaveBeenCalled();
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("client");
   });
 
   it("supports a custom search label and placeholder", () => {
@@ -4396,7 +4393,7 @@ describe("built-in search", () => {
     vi.useFakeTimers();
 
     const onSearch = vi.fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>(
-      () => new Promise<{ total: number }>(() => { }),
+      () => new Promise<{ total: number }>(() => {}),
     );
 
     render(
@@ -4435,7 +4432,7 @@ describe("built-in search", () => {
     const onClear = vi.fn();
 
     const onSearch = vi.fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>(
-      () => new Promise<{ total: number }>(() => { }),
+      () => new Promise<{ total: number }>(() => {}),
     );
 
     render(
@@ -4454,7 +4451,8 @@ describe("built-in search", () => {
 
     const request = onSearch.mock.calls[0]![0];
 
-    fireEvent.pointerDown(document.body);
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.keyDown(input, { key: "Escape" });
 
     expect(request.signal.aborted).toBe(true);
     expect(onClear).toHaveBeenCalledTimes(1);
@@ -4507,7 +4505,7 @@ describe("built-in search", () => {
     expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
   });
 
-  it("clears an active query when clicking outside", () => {
+  it("keeps an active query when clicking outside", () => {
     render(
       <>
         <button type="button">Outside</button>
@@ -4522,8 +4520,9 @@ describe("built-in search", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }));
 
-    expect(input).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("test");
+    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
   });
 });
 /* ------------------------------------------------------------------ */
@@ -5265,7 +5264,7 @@ describe("built-in search result states", () => {
     vi.useFakeTimers();
 
     const onSearch = vi.fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>(
-      () => new Promise<{ total: number }>(() => { }),
+      () => new Promise<{ total: number }>(() => {}),
     );
 
     render(
@@ -5296,7 +5295,7 @@ describe("built-in search result states", () => {
   it("keeps existing rows during debounce and suppresses them when search starts", async () => {
     vi.useFakeTimers();
     const onSearch = vi.fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>(
-      () => new Promise<{ total: number }>(() => { }),
+      () => new Promise<{ total: number }>(() => {}),
     );
 
     render(
@@ -5710,7 +5709,8 @@ describe("built-in search request lifecycle", () => {
 
     await advanceSearchTime(300);
 
-    fireEvent.pointerDown(document.body);
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.keyDown(input, { key: "Escape" });
 
     await act(async () => {
       pending.resolve({ total: 99 });
@@ -5768,9 +5768,9 @@ describe("built-in search request lifecycle", () => {
         columns={SEARCH_COLUMNS.map((column) =>
           column.key === "mrn" && column.search
             ? {
-              ...column,
-              search: { ...column.search, disabled: true },
-            }
+                ...column,
+                search: { ...column.search, disabled: true },
+              }
             : column,
         )}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
@@ -5840,9 +5840,9 @@ describe("built-in search request lifecycle", () => {
         columns={SEARCH_COLUMNS.map((column) =>
           column.key === "mrn" && column.search
             ? {
-              ...column,
-              search: { ...column.search, disabled: true },
-            }
+                ...column,
+                search: { ...column.search, disabled: true },
+              }
             : column,
         )}
         coverage={CASELOAD_COVERAGE}
@@ -8287,16 +8287,16 @@ describe("responsive toolbar", () => {
           items: props.savedViews.items.map((view) =>
             view.key === "patients"
               ? {
-                ...view,
-                summary: {
-                  description: "Protected view",
-                  filters: "Status: Active",
-                  sort: "Priority ↓",
-                  group: "Not grouped",
-                  columns: "8 shown",
-                  density: "Regular",
-                },
-              }
+                  ...view,
+                  summary: {
+                    description: "Protected view",
+                    filters: "Status: Active",
+                    sort: "Priority ↓",
+                    group: "Not grouped",
+                    columns: "8 shown",
+                    density: "Regular",
+                  },
+                }
               : view,
           ),
           moreItems: [
@@ -10781,13 +10781,13 @@ describe("toolbar tooltips", () => {
           items: props.savedViews.items.map((view) =>
             view.key === "overview"
               ? {
-                ...view,
-                summary: {
-                  ...savedViewSummary,
-                  filters: "Status: Active",
-                  density: "Compact",
-                },
-              }
+                  ...view,
+                  summary: {
+                    ...savedViewSummary,
+                    filters: "Status: Active",
+                    density: "Compact",
+                  },
+                }
               : view,
           ),
         }}
