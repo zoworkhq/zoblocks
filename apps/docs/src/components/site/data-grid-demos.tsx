@@ -17,6 +17,12 @@ import * as React from "react";
 import { Check, Trash2, TriangleAlert, X } from "lucide-react";
 import {
   DataGrid,
+  DataGridCriteriaBar,
+  DataGridCriteriaDiscardDialog,
+  DataGridCriteriaUndo,
+  DataGridCriteriaWorkspace,
+  type DataGridCriterion,
+  type DataGridCriteriaUndoEntry,
   sortGridRows,
   type DataGridProps,
   type DataGridGroup,
@@ -32,6 +38,7 @@ import {
   CASELOAD_COVERAGE,
   CASELOAD_FULL,
   CASELOAD_WITH_EVERY_ABSENCE,
+  CSSRS_ORDER,
   UNKNOWN_TOTAL_COVERAGE,
   type CaseloadRow,
 } from "@/registry/zoblocks/data-grid/data-grid.fixtures";
@@ -75,14 +82,124 @@ const STATUS_FILTER_VALUES = [
 ] as const;
 
 const INITIAL_SIMPLE_CONDITIONS: readonly FilterCondition[] = [
-  { id: "simple-status", field: "status" },
+  { id: "simple-status", field: "status", operator: "is", value: ["Active"] },
 ];
 
 const INITIAL_ADVANCED_CONDITIONS: readonly FilterCondition[] = [
-  { id: "advanced-phq9", field: "phq9" },
-  { id: "advanced-status", field: "status" },
-  { id: "advanced-program", field: "program" },
+  { id: "advanced-phq9", field: "phq9", operator: "greater-than-or-equal", numericValue: "8" },
 ];
+
+const demoStatus = new Map(
+  CASELOAD_FULL.map((row, i) => [row.mrn, STATUS_FILTER_VALUES[i % STATUS_FILTER_VALUES.length]]),
+);
+const demoContactDay = { Today: 5, Mon: 5, Tue: 6, Wed: 7, Thu: 8, Fri: 9 } as const;
+
+function completeCriterion(condition: FilterCondition): boolean {
+  if (condition.field === "phq9" || condition.field === "risk") {
+    return (
+      Boolean(condition.numericValue?.trim()) && Number.isFinite(Number(condition.numericValue))
+    );
+  }
+  if (condition.field === "due") {
+    const { start, end } = condition.dateRange ?? {};
+    return Boolean(start && end && compareDates(start, end) <= 0);
+  }
+  return Boolean(condition.value?.length);
+}
+
+function matchesCriterion(row: CaseloadRow, condition: FilterCondition): boolean {
+  if (condition.field === "due") {
+    const [day] = row.due.split(" ");
+    const date = demoContactDay[day as keyof typeof demoContactDay];
+    const { start, end } = condition.dateRange ?? {};
+    if (!date || !start || !end) return false;
+    const due = plainDate(2026, 10, date);
+    return compareDates(due, start) >= 0 && compareDates(due, end) <= 0;
+  }
+  const value = condition.field === "status" ? demoStatus.get(row.mrn) : row[condition.field];
+  if (condition.field === "phq9" || condition.field === "risk") {
+    return typeof value === "number" && value >= Number(condition.numericValue);
+  }
+  return typeof value === "string" && Boolean(condition.value?.includes(value));
+}
+
+function filterCriterionLabel(condition: FilterCondition): string {
+  const field =
+    FILTER_FIELDS.find((entry) => entry.key === condition.field)?.label ?? condition.field;
+  if (condition.field === "due") return `${field}: date range`;
+  if (condition.numericValue) return `${field}: ≥ ${condition.numericValue}`;
+  const [first, ...rest] = condition.value ?? [];
+  return `${field}: ${first}${rest.length > 0 ? ` +${rest.length}` : ""}`;
+}
+
+function DemoAdvancedValue({
+  condition,
+  onChange,
+}: {
+  condition: FilterCondition;
+  onChange: (condition: FilterCondition) => void;
+}) {
+  if (condition.field === "due") {
+    return (
+      <DateRangeField
+        label="Next Contact date range"
+        now={plainDate(2026, 10, 5)}
+        commit="explicit"
+        value={condition.dateRange ?? { start: null, end: null }}
+        onChange={(dateRange) => onChange({ ...condition, operator: "date-range", dateRange })}
+      />
+    );
+  }
+  const choices = {
+    program: ["IOP", "PHP", "Outpatient", "ACT"],
+    status: STATUS_FILTER_VALUES,
+    cssrs: CSSRS_ORDER,
+  };
+  const className =
+    "min-w-0 rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink";
+  if (condition.field === "phq9" || condition.field === "risk") {
+    return (
+      <label className="grid gap-1">
+        <span>At least</span>
+        <input
+          type="number"
+          className={className}
+          value={condition.numericValue ?? ""}
+          onChange={(event) =>
+            onChange({
+              ...condition,
+              operator: "greater-than-or-equal",
+              numericValue: event.target.value,
+            })
+          }
+        />
+      </label>
+    );
+  }
+  return (
+    <label className="grid gap-1">
+      <span>Value</span>
+      <select
+        className={className}
+        value={condition.value?.[0] ?? ""}
+        onChange={(event) =>
+          onChange({
+            ...condition,
+            operator: "is",
+            value: event.target.value ? [event.target.value] : [],
+          })
+        }
+      >
+        <option value="">Select a value</option>
+        {choices[condition.field].map((value) => (
+          <option key={value} value={value}>
+            {value}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
 
 function getFilterUsage(
   simpleConditions: readonly FilterCondition[],
@@ -679,7 +796,11 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   const [simplePickerOpen, setSimplePickerOpen] = React.useState(false);
   const [activeSimpleConditionId, setActiveSimpleConditionId] = React.useState<string | null>(null);
   const [statusValuePickerOpen, setStatusValuePickerOpen] = React.useState(false);
-  const [simpleFilterUndo, setSimpleFilterUndo] = React.useState<FilterCondition | null>(null);
+  const [filterPickerOpen, setFilterPickerOpen] = React.useState(false);
+  const [criteriaUndo, setCriteriaUndo] = React.useState<
+    (DataGridCriteriaUndoEntry & { id: number }) | null
+  >(null);
+  const criteriaUndoId = React.useRef(0);
   const [simpleFilterPendingClear, setSimpleFilterPendingClear] =
     React.useState<FilterCondition | null>(null);
   const [advancedPickerConditionId, setAdvancedPickerConditionId] = React.useState<string | null>(
@@ -692,22 +813,15 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     sourceWasCommitted: boolean;
   } | null>(null);
 
-  // The pending action determines what happens after confirmation.
-  const [pendingExit, setPendingExit] = React.useState<
-    "hide" | "cancel" | "simple-cancel" | "simple-sort" | "view" | "filter" | "sort" | null
-  >(null);
-  const [pendingView, setPendingView] = React.useState<SavedViewName | null>(null);
-  const [pendingSortAction, setPendingSortAction] = React.useState<{
-    sort: GridSort;
-    label: string;
+  const [criteriaExit, setCriteriaExit] = React.useState<{
+    title: string;
+    description: string;
+    run: () => void;
   } | null>(null);
   const [viewAnnouncement, setViewAnnouncement] = React.useState("");
   const [sortAnnouncement, setSortAnnouncement] = React.useState("");
   const viewButtonRefs = React.useRef<Partial<Record<SavedViewName, HTMLElement | null>>>({});
   const focusSelectedViewRef = React.useRef(false);
-  const keepEditingRef = React.useRef<HTMLButtonElement>(null);
-  const discardChangesRef = React.useRef<HTMLButtonElement>(null);
-  const exitTriggerRef = React.useRef<HTMLElement | null>(null);
   const statusValuePickerRef = React.useRef<HTMLDivElement>(null);
   const advancedConditionStackRef = React.useRef<HTMLDivElement>(null);
   const previousAdvancedConditionCountRef = React.useRef(draftAdvancedConditions.length);
@@ -740,58 +854,52 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   );
 
   const simpleDraftValid = Boolean(
-    activeSimpleCondition &&
-    (activeSimpleCondition.field === "status"
-      ? (activeSimpleCondition.value?.length ?? 0) > 0
-      : activeSimpleCondition.field === "phq9"
-        ? activeSimpleCondition.numericValue?.trim() !== "" &&
-          activeSimpleCondition.numericValue !== undefined &&
-          Number.isFinite(Number(activeSimpleCondition.numericValue))
-        : activeSimpleCondition.field === "due"
-          ? activeSimpleCondition.operator === "date-range" &&
-            activeSimpleCondition.dateRange?.start !== null &&
-            activeSimpleCondition.dateRange?.start !== undefined &&
-            activeSimpleCondition.dateRange?.end !== null &&
-            activeSimpleCondition.dateRange?.end !== undefined &&
-            compareDates(
-              activeSimpleCondition.dateRange.end,
-              activeSimpleCondition.dateRange.start,
-            ) >= 0
-          : true),
+    activeSimpleCondition && completeCriterion(activeSimpleCondition),
   );
+  const advancedDraftModified =
+    JSON.stringify(draftAdvancedConditions) !== JSON.stringify(committedAdvancedConditions);
+  const groupDraftModified = JSON.stringify(draftGroup) !== JSON.stringify(group);
 
   const filterUsage = getFilterUsage(committedSimpleConditions, committedAdvancedConditions);
   const appliedFilterCount =
-    committedSimpleConditions.filter(
-      (condition) => condition.field === "status" && (condition.value?.length ?? 0) > 0,
-    ).length +
+    committedSimpleConditions.length +
     Number(committedAdvancedConditions.length > 0) +
     Number(committedRiskScreenValue !== null);
 
-  const openSimpleFieldPicker = () => {
-    setDraftSimpleConditions([...committedSimpleConditions]);
-    setActiveSimpleConditionId(null);
-    setSimplePickerOpen(true);
-    setCriteriaVisible(true);
-  };
+  const openSimpleFieldPicker = () =>
+    leaveCriteria(() => {
+      setDraftSimpleConditions([...committedSimpleConditions]);
+      setFilterPickerOpen(true);
+      setCriteriaVisible(true);
+    });
 
-  const openSimpleFilterEditor = (conditionId: string) => {
-    setSimpleFilterPendingClear(null);
-    setDraftSimpleConditions([...committedSimpleConditions]);
-    setActiveSimpleConditionId(conditionId);
-    setSimplePickerOpen(true);
-    setStatusValuePickerOpen(false);
-    setCriteriaVisible(true);
-  };
+  const openSimpleFilterEditor = (conditionId: string) =>
+    leaveCriteria(() => {
+      const condition = committedSimpleConditions.find((item) => item.id === conditionId);
+      setDraftSimpleConditions([...committedSimpleConditions]);
+      setActiveSimpleConditionId(conditionId);
+      setSimplePickerOpen(true);
+      setStatusValuePickerOpen(condition?.field === "status");
+      setCriteriaVisible(true);
+    });
 
-  const openAdvancedEditor = () => {
-    setDraftAdvancedConditions([...committedAdvancedConditions]);
-    setAdvancedPickerConditionId(null);
-    setAdvancedEditorOpen(true);
-    setCriteriaVisible(true);
-  };
+  const openAdvancedEditor = () =>
+    leaveCriteria(() => {
+      setDraftAdvancedConditions([...committedAdvancedConditions]);
+      setAdvancedEditorOpen(true);
+      setCriteriaVisible(true);
+    });
 
   const selectSimpleField = (field: FilterFieldKey) => {
+    if (filterPickerOpen) {
+      document.activeElement
+        ?.closest(".zb-grid")
+        ?.querySelector<HTMLButtonElement>("[data-grid-criteria-add]")
+        ?.focus();
+      setFilterPickerOpen(false);
+      setSimplePickerOpen(true);
+    }
+    setSimpleFilterPendingClear(null);
     const existing = draftSimpleConditions.find((condition) => condition.field === field);
 
     if (existing) {
@@ -801,7 +909,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
             ? {
                 ...condition,
                 ...(field === "status" ? { operator: condition.operator ?? "is" } : {}),
-                ...(field === "phq9"
+                ...(field === "phq9" || field === "risk"
                   ? {
                       operator: condition.operator ?? "greater-than-or-equal",
                     }
@@ -823,7 +931,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
         id,
         field,
         ...(field === "status" ? { operator: "is" as const } : {}),
-        ...(field === "phq9"
+        ...(field === "phq9" || field === "risk"
           ? { operator: "greater-than-or-equal" as const, numericValue: "" }
           : {}),
       },
@@ -842,7 +950,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     // Advanced conditions may reuse a field; only the owning draft changes.
     setDraftAdvancedConditions((current) =>
       current.map((condition) =>
-        condition.id === advancedPickerConditionId ? { ...condition, field } : condition,
+        condition.id === advancedPickerConditionId ? { id: condition.id, field } : condition,
       ),
     );
   };
@@ -887,7 +995,8 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   };
 
   const applySimpleConditions = () => {
-    setCommittedSimpleConditions([...draftSimpleConditions]);
+    setCommittedSimpleConditions(draftSimpleConditions.filter(completeCriterion));
+    setCriteriaUndo(null);
     setSimplePickerOpen(false);
     setStatusValuePickerOpen(false);
     setActiveSimpleConditionId(null);
@@ -895,43 +1004,17 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
   const clearSimpleFilter = () => {
     if (!simpleFilterPendingClear) return;
-
-    setSimpleFilterUndo(simpleFilterPendingClear);
-    setCommittedSimpleConditions((current) =>
-      current.filter((condition) => condition.id !== simpleFilterPendingClear.id),
+    const removed = simpleFilterPendingClear;
+    setCommittedSimpleConditions((current) => current.filter(({ id }) => id !== removed.id));
+    publishCriteriaUndo(`Filter removed: ${filterCriterionLabel(removed)}.`, () =>
+      setCommittedSimpleConditions((current) => [...current, removed]),
     );
-    setDraftSimpleConditions((current) =>
-      current.filter((condition) => condition.id !== simpleFilterPendingClear.id),
-    );
-    setSimpleFilterPendingClear(null);
-    setSimplePickerOpen(false);
-    setStatusValuePickerOpen(false);
-    setActiveSimpleConditionId(null);
-  };
-
-  const undoSimpleFilterClear = () => {
-    if (!simpleFilterUndo) return;
-
-    setCommittedSimpleConditions((current) => [...current, simpleFilterUndo]);
-    setDraftSimpleConditions((current) => [...current, simpleFilterUndo]);
-    setSimpleFilterUndo(null);
-  };
-
-  const handleCancelSimpleFilter = () => {
-    if (simpleDraftModified) {
-      exitTriggerRef.current = document.activeElement as HTMLElement;
-      setPendingExit("simple-cancel");
-      return;
-    }
-
-    setDraftSimpleConditions([...committedSimpleConditions]);
-    setSimplePickerOpen(false);
-    setStatusValuePickerOpen(false);
-    setActiveSimpleConditionId(null);
+    closeCriteriaEditors();
   };
 
   const applyAdvancedConditions = () => {
     setCommittedAdvancedConditions([...draftAdvancedConditions]);
+    setCriteriaUndo(null);
 
     if (
       pendingAdvancedSimpleTransfer &&
@@ -1031,44 +1114,32 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     );
   };
 
-  const handleOpenGroupEditor = () => {
-    setDraftGroup(group);
-    setGroupEditorOpen(true);
-    setCriteriaVisible(true);
-  };
+  const handleOpenGroupEditor = () =>
+    leaveCriteria(() => {
+      setDraftGroup(group);
+      setGroupEditorOpen(true);
+      setCriteriaVisible(true);
+    });
 
   const handleApplyGroup = () => {
     handleCommitGroup(draftGroup);
     setGroupEditorOpen(false);
-  };
-
-  const handleCancelGroupEditor = () => {
-    setDraftGroup(group);
-    setGroupEditorOpen(false);
+    setCriteriaUndo(null);
   };
 
   const handleOpenRiskScreenFilter = (columnKey: string) => {
     if (columnKey !== "cssrs") return;
-    if (riskScreenEditorOpen) return;
-
-    // Protect an unapplied Sort draft before switching editors.
-    if (editorOpen && draftModified) {
-      exitTriggerRef.current = document.activeElement as HTMLElement;
-      setPendingExit("filter");
-      return;
-    }
-
-    setEditorOpen(false);
-    setCriteriaVisible(true);
-    setDraftRiskScreenValue(committedRiskScreenValue);
-    setRiskScreenEditorOpen(true);
+    leaveCriteria(() => {
+      setCriteriaVisible(true);
+      setDraftRiskScreenValue(committedRiskScreenValue);
+      setRiskScreenEditorOpen(true);
+    });
   };
 
   const handleApplyRiskScreenFilter = () => {
-    if (!draftRiskScreenValue) return;
-
     setCommittedRiskScreenValue(draftRiskScreenValue);
     setRiskScreenEditorOpen(false);
+    setCriteriaUndo(null);
   };
 
   const viewModified = JSON.stringify(viewConfig) !== JSON.stringify(savedBaseline);
@@ -1081,28 +1152,11 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     (view) => view !== "Overview" && view !== selectedView,
   );
   React.useEffect(() => {
-    if (pendingExit) {
-      if (pendingExit === "sort") {
-        requestAnimationFrame(() => {
-          keepEditingRef.current?.focus();
-        });
-      } else {
-        keepEditingRef.current?.focus();
-      }
-      return;
-    }
-
     if (focusSelectedViewRef.current) {
       viewButtonRefs.current[selectedView]?.focus();
       focusSelectedViewRef.current = false;
-      return;
     }
-
-    if (exitTriggerRef.current) {
-      exitTriggerRef.current.focus();
-      exitTriggerRef.current = null;
-    }
-  }, [pendingExit, selectedView]);
+  }, [selectedView]);
 
   React.useEffect(() => {
     const dialog = saveViewDialogRef.current;
@@ -1244,10 +1298,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
       setSearchResults(null);
     },
   };
-  const handleShowCriteria = () => {
-    setCriteriaVisible(true);
-    setEditorOpen(false);
-  };
+  const handleShowCriteria = () => setCriteriaVisible(true);
 
   const applyViewSelection = (view: SavedViewName) => {
     if (!allSavedViewNames.includes(view)) return;
@@ -1263,155 +1314,82 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     setDraftSort([...nextConfig.sort]);
     setSort(getPrimarySort(nextConfig.sort));
 
-    setEditorOpen(false);
+    closeCriteriaEditors();
     setCriteriaVisible(true);
+    setCriteriaUndo(null);
 
-    setPendingView(null);
     setViewAnnouncement(`${view} view selected. Saved settings loaded.`);
     focusSelectedViewRef.current = true;
   };
 
+  const dirtyKind =
+    editorOpen && draftModified
+      ? "sort"
+      : groupEditorOpen && groupDraftModified
+        ? "group"
+        : advancedEditorOpen && advancedDraftModified
+          ? "advanced filter"
+          : (simplePickerOpen && simpleDraftModified) ||
+              (riskScreenEditorOpen && draftRiskScreenValue !== committedRiskScreenValue)
+            ? "filter"
+            : null;
+
+  const closeCriteriaEditors = () => {
+    setEditorOpen(false);
+    setGroupEditorOpen(false);
+    setAdvancedEditorOpen(false);
+    setAdvancedPickerConditionId(null);
+    setPendingAdvancedSimpleTransfer(null);
+    setRiskScreenEditorOpen(false);
+    setSimplePickerOpen(false);
+    setSimpleFilterPendingClear(null);
+    setStatusValuePickerOpen(false);
+    setFilterPickerOpen(false);
+    setActiveSimpleConditionId(null);
+  };
+
+  const leaveCriteria = (action: () => void, switchingView = false) => {
+    const run = () => {
+      closeCriteriaEditors();
+      action();
+    };
+    const pending = dirtyKind ?? (switchingView && viewModified ? "view" : null);
+    if (!pending) {
+      run();
+      return;
+    }
+    setCriteriaExit({
+      title: `Discard your ${pending} changes?`,
+      description: "Changes you haven’t applied will be lost. The grid keeps the applied settings.",
+      run,
+    });
+  };
+
   const handleSelectView = (view: SavedViewName) => {
     if (view === selectedView || !allSavedViewNames.includes(view)) return;
-
-    // Protect both unapplied editor changes and unsaved view-owned settings.
-    if (draftModified || viewModified) {
-      exitTriggerRef.current = document.activeElement as HTMLElement;
-      setPendingView(view);
-      setPendingExit("view");
-      return;
-    }
-
-    applyViewSelection(view);
+    leaveCriteria(() => applyViewSelection(view), true);
   };
 
-  const handleOpenEditor = () => {
-    if (simplePickerOpen && simpleDraftModified) {
-      exitTriggerRef.current = document.activeElement as HTMLElement;
-      setPendingExit("simple-sort");
-      return;
-    }
-
-    setCriteriaVisible(true);
-    setDraftSort([...committedSort]);
-    setEditorOpen(true);
-  };
-
-  const handleHideCriteria = () => {
-    const riskScreenDraftModified =
-      riskScreenEditorOpen && draftRiskScreenValue !== committedRiskScreenValue;
-
-    if (
-      (editorOpen && draftModified) ||
-      riskScreenDraftModified ||
-      (simplePickerOpen && simpleDraftModified)
-    ) {
-      exitTriggerRef.current = document.activeElement as HTMLElement;
-      setPendingExit("hide");
-      return;
-    }
-
-    setEditorOpen(false);
-    setRiskScreenEditorOpen(false);
-    setDraftRiskScreenValue(committedRiskScreenValue);
-    setDraftSimpleConditions([...committedSimpleConditions]);
-    setSimplePickerOpen(false);
-    setStatusValuePickerOpen(false);
-    setActiveSimpleConditionId(null);
-    setCriteriaVisible(false);
-  };
-
-  const handleCancelEditor = () => {
-    if (draftModified) {
-      exitTriggerRef.current = sortButtonRef.current;
-      setPendingExit("cancel");
-      return;
-    }
-
-    setEditorOpen(false);
-  };
-
-  const handleKeepEditing = () => {
-    setPendingView(null);
-    setPendingSortAction(null);
-    setPendingExit(null);
-  };
-
-  const handleDismissConfirmation = () => {
-    setPendingView(null);
-    setPendingSortAction(null);
-    setPendingExit(null);
-  };
-  const handleDiscardChanges = () => {
-    const exitAction = pendingExit;
-    const destination = pendingView;
-    const sortAction = pendingSortAction;
-
-    if (exitAction === "sort" && sortAction) {
-      onSortChange?.(sortAction.sort);
-
-      setDraftSort([...committedSort]);
-      setPendingExit(null);
-      setCommittedSort([sortAction.label]);
-      setSort(sortAction.sort);
-      setViewConfig((current) => ({
-        ...current,
-        sort: [sortAction.label],
-      }));
-      setEditorOpen(false);
-      setPendingSortAction(null);
-      setSortAnnouncement(`Sort draft discarded. ${sortAction.label} applied.`);
-      return;
-    }
-
-    setDraftSort([...committedSort]);
-    setPendingExit(null);
-
-    if (exitAction === "hide") {
-      setEditorOpen(false);
-      setRiskScreenEditorOpen(false);
-      setDraftRiskScreenValue(committedRiskScreenValue);
-      setDraftSimpleConditions([...committedSimpleConditions]);
-      setSimplePickerOpen(false);
-      setStatusValuePickerOpen(false);
-      setActiveSimpleConditionId(null);
-      setCriteriaVisible(false);
-    } else if (exitAction === "cancel") {
-      setEditorOpen(false);
-    } else if (exitAction === "simple-cancel") {
-      setDraftSimpleConditions([...committedSimpleConditions]);
-      setSimpleFilterPendingClear(null);
-      setSimplePickerOpen(false);
-      setStatusValuePickerOpen(false);
-      setActiveSimpleConditionId(null);
-    } else if (exitAction === "simple-sort") {
-      setDraftSimpleConditions([...committedSimpleConditions]);
-      setSimpleFilterPendingClear(null);
-      setSimplePickerOpen(false);
-      setStatusValuePickerOpen(false);
-      setActiveSimpleConditionId(null);
+  const handleOpenEditor = () =>
+    leaveCriteria(() => {
       setCriteriaVisible(true);
       setDraftSort([...committedSort]);
       setEditorOpen(true);
-    } else if (exitAction === "filter") {
-      setEditorOpen(false);
-      setCriteriaVisible(true);
-      setDraftRiskScreenValue(committedRiskScreenValue);
-      setRiskScreenEditorOpen(true);
-    } else if (exitAction === "view" && destination) {
-      applyViewSelection(destination);
-    }
+    });
+
+  const handleHideCriteria = () => leaveCriteria(() => setCriteriaVisible(false));
+  const cancelCriteria = () => leaveCriteria(() => {});
+
+  const commitSort = (rules: readonly string[]) => {
+    setCommittedSort([...rules]);
+    setSort(getPrimarySort(rules));
+    setViewConfig((current) => ({ ...current, sort: [...rules] }));
   };
 
   const handleApplyCriteria = () => {
-    setCommittedSort([...draftSort]);
-    setSort(getPrimarySort(draftSort));
-    setViewConfig((current) => ({
-      ...current,
-      sort: [...draftSort],
-    }));
+    commitSort(draftSort);
     setEditorOpen(false);
-    setPendingExit(null);
+    setCriteriaUndo(null);
   };
 
   const handleOpenRenameView = (view: SavedViewName) => {
@@ -1493,8 +1471,6 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
     setCustomViewNames((current) => current.map((view) => (view === previousName ? name : view)));
 
-    setPendingView((current) => (current === previousName ? name : current));
-
     setDestinationView((current) => (current === previousName ? name : current));
 
     if (selectedView === previousName) {
@@ -1517,7 +1493,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
     if (!sourceConfig) return;
 
-    if (viewModified || draftModified || simpleDraftModified) {
+    if (viewModified || dirtyKind) {
       setSavedViewNotification({
         message: "Save or discard your current changes before duplicating a view.",
       });
@@ -1557,7 +1533,6 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
     setEditorOpen(false);
     setCriteriaVisible(true);
-    setPendingView(null);
 
     setViewAnnouncement(`${name} view selected. Saved settings loaded.`);
 
@@ -1577,7 +1552,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
     const deletingSelectedView = selectedView === view;
 
-    if (deletingSelectedView && (viewModified || draftModified || simpleDraftModified)) {
+    if (deletingSelectedView && (viewModified || dirtyKind)) {
       setCustomViewError("Save or discard your current changes before deleting this view.");
       return;
     }
@@ -1596,8 +1571,6 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     });
 
     setCustomViewNames((current) => current.filter((name) => name !== view));
-
-    setPendingView((current) => (current === view ? null : current));
 
     setDestinationView((current) => (current === view ? "" : current));
 
@@ -1796,7 +1769,6 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
         setSort(getPrimarySort(previousConfig.sort));
 
         setEditorOpen(false);
-        setPendingView(null);
 
         focusSelectedViewRef.current = true;
       }
@@ -1833,7 +1805,16 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   };
 
   const handleHeaderSortChange = (next: GridSort | null) => {
-    if (!next) return;
+    if (!next) {
+      const clear = () => {
+        onSortChange?.(null);
+        commitSort([]);
+        setCriteriaUndo(null);
+      };
+      if (editorOpen) leaveCriteria(clear);
+      else clear();
+      return;
+    }
 
     const labelByKey: Record<string, (direction: GridSort["direction"]) => string> = {
       name: (direction) => (direction === "ascending" ? "Name · A to Z" : "Name · Z to A"),
@@ -1854,25 +1835,107 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     const nextLabel = labelByKey[next.key]?.(next.direction);
     if (!nextLabel) return;
 
-    const nextCommittedSort = [nextLabel];
-    const changesCommittedSort =
-      JSON.stringify(nextCommittedSort) !== JSON.stringify(committedSort);
-
-    if (editorOpen && draftModified && changesCommittedSort) {
-      setPendingSortAction({ sort: next, label: nextLabel });
-      setPendingExit("sort");
-      return;
-    }
-
-    onSortChange?.(next);
-    setCommittedSort(nextCommittedSort);
-    setSort(getPrimarySort(nextCommittedSort));
-    setViewConfig((current) => ({
-      ...current,
-      sort: nextCommittedSort,
-    }));
-    setSortAnnouncement(`Sorted by ${nextLabel}.`);
+    const run = () => {
+      onSortChange?.(next);
+      commitSort([nextLabel]);
+      setCriteriaUndo(null);
+      setSortAnnouncement(`Sorted by ${nextLabel}.`);
+    };
+    if (editorOpen) leaveCriteria(run);
+    else run();
   };
+
+  const publishCriteriaUndo = (message: string, restore: () => void) => {
+    setCriteriaUndo({ id: ++criteriaUndoId.current, message, restore });
+  };
+
+  const chips: (DataGridCriterion & {
+    edit: () => void;
+    remove: () => void;
+    restore: () => void;
+  })[] = [];
+  if (group) {
+    const appliedGroup = group;
+    chips.push({
+      id: "group",
+      kind: "group",
+      label: `Group: ${getGroupFieldLabel(appliedGroup.key)}`,
+      description: `Grouped by ${getGroupFieldLabel(appliedGroup.key)}, ${getGroupDirectionLabel(appliedGroup.direction)}.`,
+      edit: handleOpenGroupEditor,
+      remove: () => handleCommitGroup(null),
+      restore: () => handleCommitGroup(appliedGroup),
+    });
+  }
+  if (committedSort.length > 0) {
+    chips.push({
+      id: "sort",
+      kind: "sort",
+      label: `Sort: ${committedSort[0]}${committedSort.length > 1 ? ` +${committedSort.length - 1}` : ""}`,
+      description: committedSort.join("; "),
+      edit: handleOpenEditor,
+      remove: () => commitSort([]),
+      restore: () => commitSort(committedSort),
+    });
+  }
+  if (committedAdvancedConditions.length > 0) {
+    chips.push({
+      id: "advanced",
+      kind: "advanced",
+      label: `Advanced: ${committedAdvancedConditions.length} ${committedAdvancedConditions.length === 1 ? "rule" : "rules"}`,
+      description: committedAdvancedConditions.map(filterCriterionLabel).join("; "),
+      edit: openAdvancedEditor,
+      remove: () => setCommittedAdvancedConditions([]),
+      restore: () => setCommittedAdvancedConditions(committedAdvancedConditions),
+    });
+  }
+  for (const condition of committedSimpleConditions) {
+    chips.push({
+      id: condition.id,
+      kind: "filter",
+      label: filterCriterionLabel(condition),
+      description: condition.value?.length
+        ? `${filterCriterionLabel(condition).split(":")[0]}: ${condition.value.join(", ")}`
+        : undefined,
+      edit: () => openSimpleFilterEditor(condition.id),
+      remove: () =>
+        setCommittedSimpleConditions((current) => current.filter(({ id }) => id !== condition.id)),
+      restore: () => setCommittedSimpleConditions((current) => [...current, condition]),
+    });
+  }
+  if (committedRiskScreenValue) {
+    chips.push({
+      id: "risk-screen",
+      kind: "filter",
+      label: `Risk Screen: ${committedRiskScreenValue}`,
+      edit: () => handleOpenRiskScreenFilter("cssrs"),
+      remove: () => setCommittedRiskScreenValue(null),
+      restore: () => setCommittedRiskScreenValue(committedRiskScreenValue),
+    });
+  }
+
+  const removeCriteria = (items: typeof chips) => {
+    if (items.length === 0) return;
+    leaveCriteria(() => {
+      for (const item of items) item.remove();
+      const message =
+        items.length === 1 ? `Removed: ${items[0]?.label}.` : `${items.length} criteria cleared.`;
+      publishCriteriaUndo(message, () => {
+        for (const item of items) item.restore();
+      });
+    });
+  };
+
+  const activeCriterionId = editorOpen
+    ? "sort"
+    : groupEditorOpen
+      ? "group"
+      : advancedEditorOpen
+        ? "advanced"
+        : riskScreenEditorOpen
+          ? "risk-screen"
+          : simplePickerOpen
+            ? (activeSimpleConditionId ?? simpleFilterPendingClear?.id)
+            : undefined;
 
   const sortRules: GridSort[] = committedSort.flatMap((label): GridSort[] => {
     switch (label) {
@@ -1901,16 +1964,24 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     }
   });
 
+  const matchingRows = (searchResults ?? CASELOAD_FULL).filter(
+    (row) =>
+      (!committedRiskScreenValue || row.cssrs === committedRiskScreenValue) &&
+      committedSimpleConditions.every((condition) => matchesCriterion(row, condition)) &&
+      committedAdvancedConditions.every((condition) => matchesCriterion(row, condition)),
+  );
   const sortedRows = sortRules.reduceRight((currentRows, rule) => {
     const column = CASELOAD_COLUMNS.find((candidate) => candidate.key === rule.key);
     return sortGridRows(currentRows, column, rule.direction);
-  }, searchResults ?? CASELOAD_FULL);
-
-  const rows = sortedRows.slice(0, 12);
+  }, matchingRows);
+  const groupColumn = group && CASELOAD_COLUMNS.find(({ key }) => key === group.key);
+  const rows = (
+    groupColumn && group ? sortGridRows(sortedRows, groupColumn, group.direction) : sortedRows
+  ).slice(0, 12);
 
   const coverage = {
     shown: rows.length,
-    total: searchResults?.length ?? CASELOAD_FULL.length,
+    total: matchingRows.length,
     noun: "clients",
   };
   return (
@@ -2025,842 +2096,702 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
           toolbar={
             viewAnnouncement ? (
-              <span className="sr-only" role="status" aria-live="polite">
+              <span className="sr-only" role="status">
                 {viewAnnouncement}
               </span>
             ) : undefined
           }
-
-          filterPanel={
-            criteriaVisible ? (
-              <>
-                {editorOpen ? (
-                  <div className="rounded-lg border border-[var(--zb-grid-rule)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-sm font-semibold">Sort configuration</span>
-                      <div className="flex gap-2 text-xs">
+          coveragePlacement="criteria"
+          criteria={
+            <>
+              {editorOpen ? (
+                <DataGridCriteriaWorkspace
+                  key="sort"
+                  title="Sort"
+                  description="Order clients by these fields, from first to last."
+                  onCancel={cancelCriteria}
+                  onApply={handleApplyCriteria}
+                  applyLabel={draftSort.length === 0 ? "Clear sort" : "Apply"}
+                  applyUnavailable={!draftModified ? "No changes to apply." : undefined}
+                >
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {draftSort.map((item, index) => (
+                      <div
+                        key={`${item}-${index}`}
+                        className="flex items-center justify-between gap-2 rounded-md border border-[var(--zb-grid-rule)] p-3 text-xs"
+                      >
+                        <span>{item}</span>
                         <button
                           type="button"
-                          onClick={handleCancelEditor}
-                          className="cursor-pointer rounded-md px-3 py-1.5 text-[var(--zb-grid-muted)] transition-colors hover:bg-[var(--zb-grid-sunk)]"
+                          aria-label={`Remove ${item}`}
+                          title="Remove sort"
+                          onClick={() =>
+                            setDraftSort((current) => current.filter((_, i) => i !== index))
+                          }
+                          className="cursor-pointer text-[var(--zb-grid-muted)] hover:text-[var(--zb-grid-ink)]"
                         >
-                          Cancel
+                          ×
                         </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-3 flex gap-3 text-xs">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftSort((current) =>
+                          current.includes("Next Contact · Newest to Oldest")
+                            ? current
+                            : [...current, "Next Contact · Newest to Oldest"],
+                        )
+                      }
+                      className="cursor-pointer font-medium text-[var(--zb-grid-muted)] transition-colors hover:text-[var(--zb-grid-ink)]"
+                    >
+                      + Add Sort
+                    </button>
+                    <button
+                      type="button"
+                      className="cursor-pointer text-[var(--zb-grid-muted)] transition-colors hover:text-[var(--zb-grid-ink)]"
+                    >
+                      Clear All
+                    </button>
+                  </div>
+                </DataGridCriteriaWorkspace>
+              ) : null}
+
+              {simplePickerOpen ? (
+                <DataGridCriteriaWorkspace
+                  key="filter"
+                  title="Filter"
+                  description="Show only clients who match this condition."
+                  onCancel={cancelCriteria}
+                  onApply={simpleFilterPendingClear ? clearSimpleFilter : applySimpleConditions}
+                  applyLabel={simpleFilterPendingClear ? "Clear filter" : "Apply"}
+                  applyUnavailable={
+                    simpleFilterPendingClear
+                      ? undefined
+                      : !simpleDraftValid
+                        ? "Complete the condition to apply."
+                        : !simpleDraftModified
+                          ? "No changes to apply."
+                          : undefined
+                  }
+                  actions={
+                    <button
+                      type="button"
+                      className="zb-grid__criteria-action"
+                      disabled={!simpleDraftValid}
+                      onClick={addSimpleConditionToAdvanced}
+                    >
+                      {committedAdvancedConditions.length
+                        ? "Add to advanced"
+                        : "Convert to advanced"}
+                    </button>
+                  }
+                >
+                  <FilterFieldPicker
+                    label="Simple filter fields"
+                    selectedField={
+                      draftSimpleConditions.find(
+                        (condition) => condition.id === activeSimpleConditionId,
+                      )?.field ?? null
+                    }
+                    usage={filterUsage}
+                    onSelect={selectSimpleField}
+                  />
+
+                  {activeSimpleCondition?.field === "status" ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:items-end">
+                      <div className="grid min-w-0 gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">Field</span>
+                        <div className="rounded-md border px-3 py-2 text-sm">Status</div>
+                      </div>
+
+                      <div className="grid min-w-0 gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">Operator</span>
+                        <div className="rounded-md border px-3 py-2 text-sm">
+                          {activeSimpleCondition.operator === "is-any-of"
+                            ? "is any of (illustrative)"
+                            : "is"}
+                        </div>
+                      </div>
+
+                      <div className="grid min-w-0 gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">Value</span>
+                        <div ref={statusValuePickerRef} className="relative min-w-0">
+                          <button
+                            type="button"
+                            className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm"
+                            aria-expanded={statusValuePickerOpen}
+                            onClick={() => setStatusValuePickerOpen((open) => !open)}
+                          >
+                            <span className="truncate">
+                              {activeSimpleCondition.value?.length
+                                ? activeSimpleCondition.value.join(", ")
+                                : "Select a value"}
+                            </span>
+                            <span aria-hidden="true">⌄</span>
+                          </button>
+
+                          {statusValuePickerOpen ? (
+                            <div className="absolute left-0 top-full z-20 mt-1 w-full rounded-md border bg-paper p-2 text-ink shadow-md">
+                              <div className="flex items-center justify-between px-2 py-2">
+                                <span className="text-sm font-medium">Statuses</span>
+                                <label className="flex cursor-pointer items-center gap-2 text-sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      activeSimpleCondition.value?.length ===
+                                      STATUS_FILTER_VALUES.length
+                                    }
+                                    onChange={selectAllStatusValues}
+                                  />
+                                  Select all
+                                </label>
+                              </div>
+
+                              {STATUS_FILTER_VALUES.map((value) => (
+                                <label
+                                  key={value}
+                                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm hover:bg-muted"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={activeSimpleCondition.value?.includes(value) ?? false}
+                                    onChange={() => selectStatusValue(value)}
+                                  />
+                                  {value}
+                                </label>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end sm:pb-0.5">
                         <button
                           type="button"
-                          disabled={draftSort.length === 0 || !draftModified}
-                          onClick={handleApplyCriteria}
-                          className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-1.5 font-semibold transition-colors hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:opacity-100"
+                          aria-label={`Delete ${activeSimpleCondition.field} filter`}
+                          title="Delete filter"
+                          onClick={() => {
+                            const committedCondition = committedSimpleConditions.find(
+                              (condition) => condition.id === activeSimpleCondition.id,
+                            );
+
+                            setSimpleFilterPendingClear(
+                              committedCondition && completeCriterion(committedCondition)
+                                ? committedCondition
+                                : null,
+                            );
+
+                            setDraftSimpleConditions((current) =>
+                              current.filter(({ id }) => id !== activeSimpleCondition.id),
+                            );
+                            setActiveSimpleConditionId(null);
+                            setStatusValuePickerOpen(false);
+                          }}
+                          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md border text-[var(--zb-grid-muted)] hover:bg-muted hover:text-destructive"
                         >
-                          Apply
+                          <Trash2 className="size-4" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
+                  ) : null}
 
-                    <p className="mt-3 text-xs text-[var(--zb-grid-muted)]">
-                      Sorts are applied from top to bottom.
-                    </p>
+                  {activeSimpleCondition &&
+                  (activeSimpleCondition.field === "phq9" ||
+                    activeSimpleCondition.field === "risk") ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:items-start">
+                      <label className="grid min-w-0 gap-1 text-xs">
+                        <span className="font-medium text-muted-foreground">Field</span>
+                        <input
+                          aria-label="Filter field"
+                          value="PHQ-9"
+                          readOnly
+                          className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2 text-sm"
+                        />
+                      </label>
 
-                    <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                      {draftSort.map((item, index) => (
-                        <div
-                          key={`${item}-${index}`}
-                          className="flex items-center justify-between gap-2 rounded-md border border-[var(--zb-grid-rule)] p-3 text-xs"
+                      <label className="grid min-w-0 gap-1 text-xs">
+                        <span className="font-medium text-muted-foreground">Operator</span>
+                        <input
+                          aria-label="Filter operator"
+                          value="Greater than or equal to (≥)"
+                          readOnly
+                          className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2 text-sm"
+                        />
+                        <span className="text-[var(--zb-grid-muted)]">
+                          Illustrative operator — awaiting specification confirmation
+                        </span>
+                      </label>
+
+                      <label className="grid min-w-0 gap-1 text-xs">
+                        <span className="font-medium text-muted-foreground">Value</span>
+                        <input
+                          type="number"
+                          aria-label="Numeric filter value"
+                          value={activeSimpleCondition.numericValue ?? ""}
+                          onChange={(event) => {
+                            setDraftSimpleConditions((current) =>
+                              current.map((condition) =>
+                                condition.id === activeSimpleCondition.id
+                                  ? { ...condition, numericValue: event.target.value }
+                                  : condition,
+                              ),
+                            );
+                          }}
+                          placeholder="Enter a number"
+                          className="w-full rounded-md border border-[var(--zb-grid-rule,#e2e8f0)] bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-[var(--zb-focus-ring,#059478)] focus:ring-1 focus:ring-[var(--zb-focus-ring,#059478)]"
+                        />
+                      </label>
+
+                      <div className="flex justify-end sm:pb-0.5">
+                        <button
+                          type="button"
+                          aria-label="Delete numeric filter"
+                          title="Delete filter"
+                          onClick={() => {
+                            setDraftSimpleConditions((current) =>
+                              current.filter(
+                                (condition) => condition.id !== activeSimpleCondition.id,
+                              ),
+                            );
+                            setActiveSimpleConditionId(null);
+                            setSimpleFilterPendingClear(
+                              committedSimpleConditions.find(
+                                ({ id }) => id === activeSimpleCondition.id,
+                              ) ?? null,
+                            );
+                          }}
+                          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md border text-[var(--zb-grid-muted)] hover:bg-muted hover:text-destructive"
                         >
-                          <span>{item}</span>
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {activeSimpleCondition &&
+                  (activeSimpleCondition.field === "program" ||
+                    activeSimpleCondition.field === "cssrs") ? (
+                    <label className="mt-3 grid gap-1 text-xs">
+                      <span>Value</span>
+                      <select
+                        value={activeSimpleCondition.value?.[0] ?? ""}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setDraftSimpleConditions((current) =>
+                            current.map((condition) =>
+                              condition.id === activeSimpleCondition.id
+                                ? { ...condition, value: value ? [value] : [] }
+                                : condition,
+                            ),
+                          );
+                        }}
+                        className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink"
+                      >
+                        <option value="">Select a value</option>
+                        {(activeSimpleCondition.field === "program"
+                          ? ["IOP", "PHP", "Outpatient", "ACT"]
+                          : CSSRS_ORDER
+                        ).map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+
+                  {activeSimpleCondition?.field === "due" ? (
+                    <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:items-end">
+                      <div className="grid min-w-0 gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">Field</span>
+                        <div className="rounded-md border px-3 py-2 text-sm">Next Contact</div>
+                      </div>
+
+                      <div className="grid min-w-0 gap-1">
+                        <span className="text-xs font-medium text-muted-foreground">
+                          Date selection
+                        </span>
+                        <button
+                          type="button"
+                          aria-pressed={activeSimpleCondition.operator === "date-range"}
+                          onClick={() => {
+                            setDraftSimpleConditions((current) =>
+                              current.map((condition) =>
+                                condition.id === activeSimpleCondition.id
+                                  ? {
+                                      ...condition,
+                                      operator: "date-range",
+                                      dateRange: condition.dateRange ?? {
+                                        start: null,
+                                        end: null,
+                                      },
+                                    }
+                                  : condition,
+                              ),
+                            );
+                          }}
+                          className="rounded-md border border-[var(--zb-grid-rule)] px-3 py-2 text-left text-sm hover:bg-[var(--zb-grid-sunk)]"
+                        >
+                          Date range
+                        </button>
+                      </div>
+
+                      <div className="flex justify-end sm:pb-0.5">
+                        <button
+                          type="button"
+                          aria-label="Delete Next Contact filter"
+                          title="Delete filter"
+                          onClick={() => {
+                            setDraftSimpleConditions((current) =>
+                              current.filter(
+                                (condition) => condition.id !== activeSimpleCondition.id,
+                              ),
+                            );
+                            setActiveSimpleConditionId(null);
+                            setSimpleFilterPendingClear(
+                              committedSimpleConditions.find(
+                                ({ id }) => id === activeSimpleCondition.id,
+                              ) ?? null,
+                            );
+                          }}
+                          className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md border text-[var(--zb-grid-muted)] hover:bg-muted hover:text-destructive"
+                        >
+                          <Trash2 className="size-4" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      {activeSimpleCondition.operator === "date-range" ? (
+                        <div className="min-w-0 sm:col-start-2 sm:max-w-[420px]">
+                          <DateRangeField
+                            label="Next Contact date range"
+                            startLabel="Start date"
+                            endLabel="End date"
+                            now={plainDate(2026, 10, 1)}
+                            commit="explicit"
+                            value={
+                              activeSimpleCondition.dateRange ?? {
+                                start: null,
+                                end: null,
+                              }
+                            }
+                            onChange={(dateRange) => {
+                              setDraftSimpleConditions((current) =>
+                                current.map((condition) =>
+                                  condition.id === activeSimpleCondition.id
+                                    ? { ...condition, dateRange }
+                                    : condition,
+                                ),
+                              );
+                            }}
+                          />
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {activeSimpleConditionId ? (
+                    <p className="mt-2 text-xs text-[var(--zb-grid-muted)]">
+                      {
+                        FILTER_FIELDS.find(
+                          (field) =>
+                            field.key ===
+                            draftSimpleConditions.find(
+                              (condition) => condition.id === activeSimpleConditionId,
+                            )?.field,
+                        )?.label
+                      }{" "}
+                      is selected for this Simple condition.
+                    </p>
+                  ) : null}
+                </DataGridCriteriaWorkspace>
+              ) : null}
+
+              {advancedEditorOpen ? (
+                <DataGridCriteriaWorkspace
+                  key="advanced"
+                  title="Advanced filter"
+                  description="Show only clients who match every condition."
+                  onCancel={cancelCriteria}
+                  onApply={applyAdvancedConditions}
+                  applyLabel={draftAdvancedConditions.length === 0 ? "Clear filter" : "Apply"}
+                  applyUnavailable={
+                    !advancedDraftModified
+                      ? "No changes to apply."
+                      : !draftAdvancedConditions.every(completeCriterion)
+                        ? "Complete each condition to apply."
+                        : undefined
+                  }
+                >
+                  <div
+                    ref={advancedConditionStackRef}
+                    className="mt-3 grid max-h-64 gap-2 overflow-y-auto"
+                  >
+                    {draftAdvancedConditions.map((condition, index) => {
+                      const field = FILTER_FIELDS.find((item) => item.key === condition.field);
+
+                      return (
+                        <div
+                          key={condition.id}
+                          className="flex flex-wrap items-center gap-3 rounded-md bg-[var(--zb-grid-sunk)] p-3"
+                        >
+                          <span className="text-xs text-[var(--zb-grid-muted)]">
+                            Condition {index + 1}
+                          </span>
                           <button
                             type="button"
-                            aria-label={`Remove ${item}`}
-                            title="Remove sort"
-                            onClick={() =>
-                              setDraftSort((current) => current.filter((_, i) => i !== index))
-                            }
-                            className="cursor-pointer text-[var(--zb-grid-muted)] hover:text-[var(--zb-grid-ink)]"
+                            aria-label={`Change field for condition ${index + 1}: ${field?.label ?? condition.field}`}
+                            aria-pressed={advancedPickerConditionId === condition.id}
+                            onClick={() => openAdvancedFieldPicker(condition.id)}
+                            className="min-w-0 flex-1 rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-left text-sm text-ink hover:opacity-80"
                           >
-                            ×
+                            <span className="break-words">{field?.label ?? condition.field}</span>
+                            {condition.operator === "is" ? (
+                              <span className="ml-2 text-sm text-[var(--zb-grid-ink)]">Is</span>
+                            ) : null}
+                            {condition.value?.length ? (
+                              <span className="ml-2 text-sm font-medium text-[var(--zb-grid-ink)]">
+                                {condition.value.join(", ")}
+                              </span>
+                            ) : null}
+                            <span className="ml-2 text-xs text-[var(--zb-grid-muted)]">
+                              Change field
+                            </span>
+                          </button>
+                          <DemoAdvancedValue
+                            condition={condition}
+                            onChange={(updated) =>
+                              setDraftAdvancedConditions((current) =>
+                                current.map((item) => (item.id === updated.id ? updated : item)),
+                              )
+                            }
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Remove condition ${index + 1}`}
+                            onClick={() => {
+                              setDraftAdvancedConditions((current) =>
+                                current.filter((item) => item.id !== condition.id),
+                              );
+                              if (advancedPickerConditionId === condition.id) {
+                                setAdvancedPickerConditionId(null);
+                              }
+                            }}
+                            className="rounded-md border border-[var(--zb-grid-rule)] px-3 py-2 text-sm text-[var(--zb-grid-muted)] hover:bg-[var(--zb-grid-hover)]"
+                          >
+                            Remove
                           </button>
                         </div>
-                      ))}
-                    </div>
+                      );
+                    })}
+                  </div>
 
-                    <div className="mt-3 flex gap-3 text-xs">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setDraftSort((current) =>
-                            current.includes("Next Contact · Newest to Oldest")
-                              ? current
-                              : [...current, "Next Contact · Newest to Oldest"],
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = `advanced-new-${crypto.randomUUID()}`;
+                      setDraftAdvancedConditions((current) => [
+                        ...current,
+                        { id, field: "program" },
+                      ]);
+                      setAdvancedPickerConditionId(id);
+                    }}
+                    className="mt-3 cursor-pointer text-sm font-medium text-[var(--zb-grid-muted)] hover:text-[var(--zb-grid-ink)]"
+                  >
+                    + Add condition
+                  </button>
+
+                  {advancedPickerConditionId ? (
+                    <div className="mt-4 rounded-md border border-[var(--zb-grid-rule)] p-3">
+                      <p className="text-sm font-medium">Select field for condition</p>
+                      <FilterFieldPicker
+                        label="Advanced filter fields"
+                        selectedField={
+                          draftAdvancedConditions.find(
+                            (condition) => condition.id === advancedPickerConditionId,
+                          )?.field ?? null
+                        }
+                        usage={filterUsage}
+                        onSelect={selectAdvancedField}
+                      />
+                    </div>
+                  ) : null}
+                </DataGridCriteriaWorkspace>
+              ) : null}
+
+              {riskScreenEditorOpen ? (
+                <DataGridCriteriaWorkspace
+                  key="risk-screen"
+                  title="Filter"
+                  description="Show only clients with this Risk Screen value."
+                  onCancel={cancelCriteria}
+                  onApply={handleApplyRiskScreenFilter}
+                  applyLabel={
+                    !draftRiskScreenValue && committedRiskScreenValue ? "Clear filter" : "Apply"
+                  }
+                  applyUnavailable={
+                    draftRiskScreenValue === committedRiskScreenValue
+                      ? "Choose a different Risk Screen value to apply."
+                      : undefined
+                  }
+                >
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    <label className="grid gap-1 text-xs">
+                      <span className="font-medium">Field</span>
+                      <input
+                        aria-label="Filter field"
+                        value="Risk Screen"
+                        readOnly
+                        className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2"
+                      />
+                    </label>
+
+                    <label className="grid gap-1 text-xs">
+                      <span className="font-medium">Operator</span>
+                      <input
+                        aria-label="Filter operator"
+                        value="is"
+                        readOnly
+                        className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2"
+                      />
+                    </label>
+
+                    <label className="grid gap-1 text-xs">
+                      <span className="font-medium">Value</span>
+                      <select
+                        ref={riskScreenValueRef}
+                        aria-label="Risk Screen value"
+                        value={draftRiskScreenValue ?? ""}
+                        onChange={(event) => setDraftRiskScreenValue(event.target.value || null)}
+                        className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink"
+                      >
+                        <option value="">Select a value</option>
+                        {[
+                          "Ideation with plan",
+                          "Ideation, no plan",
+                          "Passive ideation",
+                          "None reported",
+                        ].map((value) => (
+                          <option key={value} value={value}>
+                            {value}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <p className="mt-2 text-xs text-[var(--zb-grid-muted)]">
+                    Choose a Risk Screen value before applying this filter.
+                  </p>
+                </DataGridCriteriaWorkspace>
+              ) : null}
+              {groupEditorOpen ? (
+                <DataGridCriteriaWorkspace
+                  key="group"
+                  title="Group"
+                  description="Put clients with the same field value together."
+                  onCancel={cancelCriteria}
+                  onApply={handleApplyGroup}
+                  applyLabel={!draftGroup && group ? "Clear group" : "Apply"}
+                  applyUnavailable={!groupDraftModified ? "No changes to apply." : undefined}
+                >
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    <label className="grid gap-1 text-xs">
+                      <span className="font-medium">Field</span>
+                      <select
+                        aria-label="Group field"
+                        value={draftGroup?.key ?? ""}
+                        onChange={(event) =>
+                          setDraftGroup(
+                            event.target.value
+                              ? {
+                                  key: event.target.value,
+                                  direction: draftGroup?.direction ?? "ascending",
+                                }
+                              : null,
                           )
                         }
-                        className="cursor-pointer font-medium text-[var(--zb-grid-muted)] transition-colors hover:text-[var(--zb-grid-ink)]"
+                        className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink"
                       >
-                        + Add Sort
-                      </button>
-                      <button
-                        type="button"
-                        className="cursor-pointer text-[var(--zb-grid-muted)] transition-colors hover:text-[var(--zb-grid-ink)]"
-                      >
-                        Clear All
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
+                        <option value="">No grouping</option>
+                        <option value="cssrs">Risk Screen</option>
+                        <option value="program">Program</option>
+                      </select>
+                    </label>
 
-                {simplePickerOpen ? (
-                  <div className="rounded-lg border border-[var(--zb-grid-rule)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-sm font-semibold">Add Simple Filter</span>
-                      <div className="flex gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={handleCancelSimpleFilter}
-                          className="cursor-pointer rounded-md px-3 py-1.5 text-[var(--zb-grid-muted)] hover:bg-[var(--zb-grid-sunk)]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!simpleDraftValid}
-                          onClick={addSimpleConditionToAdvanced}
-                          className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] px-3 py-1.5 font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {committedAdvancedConditions.length === 0
-                            ? "Convert to Advanced Filter"
-                            : "Add to Advanced Filter"}
-                        </button>
-                        {simpleFilterPendingClear ? (
-                          <button
-                            type="button"
-                            onClick={clearSimpleFilter}
-                            className="cursor-pointer rounded-md border border-red-300 bg-red-50 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-100"
-                          >
-                            Clear filter
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            disabled={!simpleDraftValid || !simpleDraftModified}
-                            onClick={applySimpleConditions}
-                            className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-1.5 font-semibold disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            Apply
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                    <label className="grid gap-1 text-xs">
+                      <span className="font-medium">Direction</span>
+                      <select
+                        aria-label="Group direction"
+                        value={draftGroup?.direction ?? "ascending"}
+                        disabled={!draftGroup}
+                        onChange={(event) =>
+                          setDraftGroup((current) =>
+                            current
+                              ? {
+                                  ...current,
+                                  direction: event.target.value as DataGridGroup["direction"],
+                                }
+                              : current,
+                          )
+                        }
+                        className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink disabled:opacity-50"
+                      >
+                        <option value="ascending">A to Z</option>
+                        <option value="descending">Z to A</option>
+                      </select>
+                    </label>
+                  </div>
+                </DataGridCriteriaWorkspace>
+              ) : null}
+              <DataGridCriteriaBar
+                criteria={chips}
+                activeId={activeCriterionId}
+                onAddFilter={openSimpleFieldPicker}
+                filterPicker={
+                  filterPickerOpen ? (
                     <FilterFieldPicker
-                      label="Simple filter fields"
-                      selectedField={
-                        draftSimpleConditions.find(
-                          (condition) => condition.id === activeSimpleConditionId,
-                        )?.field ?? null
-                      }
+                      label="Add filter"
+                      selectedField={null}
                       usage={filterUsage}
                       onSelect={selectSimpleField}
                     />
-
-                    {activeSimpleCondition?.field === "status" ? (
-                      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:items-end">
-                        <div className="grid min-w-0 gap-1">
-                          <span className="text-xs font-medium text-muted-foreground">Field</span>
-                          <div className="rounded-md border px-3 py-2 text-sm">Status</div>
-                        </div>
-
-                        <div className="grid min-w-0 gap-1">
-                          <span className="text-xs font-medium text-muted-foreground">
-                            Operator
-                          </span>
-                          <div className="rounded-md border px-3 py-2 text-sm">
-                            {activeSimpleCondition.operator === "is-any-of"
-                              ? "is any of (illustrative)"
-                              : "is"}
-                          </div>
-                        </div>
-
-                        <div className="grid min-w-0 gap-1">
-                          <span className="text-xs font-medium text-muted-foreground">Value</span>
-                          <div ref={statusValuePickerRef} className="relative min-w-0">
-                            <button
-                              type="button"
-                              className="flex w-full min-w-0 items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm"
-                              aria-expanded={statusValuePickerOpen}
-                              onClick={() => setStatusValuePickerOpen((open) => !open)}
-                            >
-                              <span className="truncate">
-                                {activeSimpleCondition.value?.length
-                                  ? activeSimpleCondition.value.join(", ")
-                                  : "Select a value"}
-                              </span>
-                              <span aria-hidden="true">⌄</span>
-                            </button>
-
-                            {statusValuePickerOpen ? (
-                              <div className="absolute left-0 top-full z-20 mt-1 w-full rounded-md border bg-paper p-2 text-ink shadow-md">
-                                <div className="flex items-center justify-between px-2 py-2">
-                                  <span className="text-sm font-medium">Statuses</span>
-                                  <label className="flex cursor-pointer items-center gap-2 text-sm">
-                                    <input
-                                      type="checkbox"
-                                      checked={
-                                        activeSimpleCondition.value?.length ===
-                                        STATUS_FILTER_VALUES.length
-                                      }
-                                      onChange={selectAllStatusValues}
-                                    />
-                                    Select all
-                                  </label>
-                                </div>
-
-                                {STATUS_FILTER_VALUES.map((value) => (
-                                  <label
-                                    key={value}
-                                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm hover:bg-muted"
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={
-                                        activeSimpleCondition.value?.includes(value) ?? false
-                                      }
-                                      onChange={() => selectStatusValue(value)}
-                                    />
-                                    {value}
-                                  </label>
-                                ))}
-                              </div>
-                            ) : null}
-                          </div>
-                        </div>
-
-                        <div className="flex justify-end sm:pb-0.5">
-                          <button
-                            type="button"
-                            aria-label={`Delete ${activeSimpleCondition.field} filter`}
-                            title="Delete filter"
-                            onClick={() => {
-                              const committedCondition = committedSimpleConditions.find(
-                                (condition) => condition.id === activeSimpleCondition.id,
-                              );
-
-                              setSimpleFilterPendingClear(
-                                committedCondition && (committedCondition.value?.length ?? 0) > 0
-                                  ? committedCondition
-                                  : null,
-                              );
-
-                              setDraftSimpleConditions([
-                                {
-                                  id: activeSimpleCondition.id,
-                                  field: "status",
-                                },
-                              ]);
-                              setActiveSimpleConditionId(null);
-                              setStatusValuePickerOpen(false);
-                            }}
-                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md border text-[var(--zb-grid-muted)] hover:bg-muted hover:text-destructive"
-                          >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {activeSimpleCondition?.field === "phq9" ? (
-                      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:items-start">
-                        <label className="grid min-w-0 gap-1 text-xs">
-                          <span className="font-medium text-muted-foreground">Field</span>
-                          <input
-                            aria-label="Filter field"
-                            value="PHQ-9"
-                            readOnly
-                            className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2 text-sm"
-                          />
-                        </label>
-
-                        <label className="grid min-w-0 gap-1 text-xs">
-                          <span className="font-medium text-muted-foreground">Operator</span>
-                          <input
-                            aria-label="Filter operator"
-                            value="Greater than or equal to (≥)"
-                            readOnly
-                            className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2 text-sm"
-                          />
-                          <span className="text-[var(--zb-grid-muted)]">
-                            Illustrative operator — awaiting specification confirmation
-                          </span>
-                        </label>
-
-                        <label className="grid min-w-0 gap-1 text-xs">
-                          <span className="font-medium text-muted-foreground">Value</span>
-                          <input
-                            type="number"
-                            aria-label="PHQ-9 numeric value"
-                            value={activeSimpleCondition.numericValue ?? ""}
-                            onChange={(event) => {
-                              setDraftSimpleConditions((current) =>
-                                current.map((condition) =>
-                                  condition.id === activeSimpleCondition.id
-                                    ? { ...condition, numericValue: event.target.value }
-                                    : condition,
-                                ),
-                              );
-                            }}
-                            placeholder="Enter a number"
-                            className="w-full rounded-md border border-[var(--zb-grid-rule,#e2e8f0)] bg-paper px-3 py-2 text-sm text-ink outline-none focus:border-[var(--zb-focus-ring,#059478)] focus:ring-1 focus:ring-[var(--zb-focus-ring,#059478)]"
-                          />
-                        </label>
-
-                        <div className="flex justify-end sm:pb-0.5">
-                          <button
-                            type="button"
-                            aria-label="Delete PHQ-9 filter"
-                            title="Delete filter"
-                            onClick={() => {
-                              setDraftSimpleConditions((current) =>
-                                current.filter(
-                                  (condition) => condition.id !== activeSimpleCondition.id,
-                                ),
-                              );
-                              setActiveSimpleConditionId(null);
-                            }}
-                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md border text-[var(--zb-grid-muted)] hover:bg-muted hover:text-destructive"
-                          >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {activeSimpleCondition?.field === "due" ? (
-                      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:items-end">
-                        <div className="grid min-w-0 gap-1">
-                          <span className="text-xs font-medium text-muted-foreground">Field</span>
-                          <div className="rounded-md border px-3 py-2 text-sm">Next Contact</div>
-                        </div>
-
-                        <div className="grid min-w-0 gap-1">
-                          <span className="text-xs font-medium text-muted-foreground">
-                            Date selection
-                          </span>
-                          <button
-                            type="button"
-                            aria-pressed={activeSimpleCondition.operator === "date-range"}
-                            onClick={() => {
-                              setDraftSimpleConditions((current) =>
-                                current.map((condition) =>
-                                  condition.id === activeSimpleCondition.id
-                                    ? {
-                                        ...condition,
-                                        operator: "date-range",
-                                        dateRange: condition.dateRange ?? {
-                                          start: null,
-                                          end: null,
-                                        },
-                                      }
-                                    : condition,
-                                ),
-                              );
-                            }}
-                            className="rounded-md border border-[var(--zb-grid-rule)] px-3 py-2 text-left text-sm hover:bg-[var(--zb-grid-sunk)]"
-                          >
-                            Date range
-                          </button>
-                        </div>
-
-                        <div className="flex justify-end sm:pb-0.5">
-                          <button
-                            type="button"
-                            aria-label="Delete Next Contact filter"
-                            title="Delete filter"
-                            onClick={() => {
-                              setDraftSimpleConditions((current) =>
-                                current.filter(
-                                  (condition) => condition.id !== activeSimpleCondition.id,
-                                ),
-                              );
-                              setActiveSimpleConditionId(null);
-                            }}
-                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-md border text-[var(--zb-grid-muted)] hover:bg-muted hover:text-destructive"
-                          >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </button>
-                        </div>
-
-                        {activeSimpleCondition.operator === "date-range" ? (
-                          <div className="min-w-0 sm:col-start-2 sm:max-w-[420px]">
-                            <DateRangeField
-                              label="Next Contact date range"
-                              startLabel="Start date"
-                              endLabel="End date"
-                              now={plainDate(2026, 10, 1)}
-                              commit="explicit"
-                              value={
-                                activeSimpleCondition.dateRange ?? {
-                                  start: null,
-                                  end: null,
-                                }
-                              }
-                              onChange={(dateRange) => {
-                                setDraftSimpleConditions((current) =>
-                                  current.map((condition) =>
-                                    condition.id === activeSimpleCondition.id
-                                      ? { ...condition, dateRange }
-                                      : condition,
-                                  ),
-                                );
-                              }}
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-
-                    {activeSimpleConditionId ? (
-                      <p className="mt-2 text-xs text-[var(--zb-grid-muted)]">
-                        {
-                          FILTER_FIELDS.find(
-                            (field) =>
-                              field.key ===
-                              draftSimpleConditions.find(
-                                (condition) => condition.id === activeSimpleConditionId,
-                              )?.field,
-                          )?.label
-                        }{" "}
-                        is selected for this Simple condition.
-                      </p>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {simpleFilterUndo ? (
-                  <div
-                    role="status"
-                    aria-live="polite"
-                    className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-4 py-3 text-sm"
-                  >
-                    <span>Simple filter cleared.</span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={undoSimpleFilterClear}
-                        className="cursor-pointer font-semibold text-[var(--zb-grid-ink)] hover:underline"
-                      >
-                        Undo
-                      </button>
-                      <button
-                        type="button"
-                        aria-label="Close notification"
-                        onClick={() => setSimpleFilterUndo(null)}
-                        className="cursor-pointer text-[var(--zb-grid-muted)] hover:text-[var(--zb-grid-ink)]"
-                      >
-                        Close
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-
-                {advancedEditorOpen ? (
-                  <div className="rounded-lg border border-[var(--zb-grid-rule)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-sm font-semibold">Advanced Filter</span>
-                      <div className="flex gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftAdvancedConditions([...committedAdvancedConditions]);
-                            setAdvancedPickerConditionId(null);
-                            setPendingAdvancedSimpleTransfer(null);
-                            setAdvancedEditorOpen(false);
-                          }}
-                          className="cursor-pointer rounded-md px-3 py-1.5 text-[var(--zb-grid-muted)] hover:bg-[var(--zb-grid-sunk)]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={applyAdvancedConditions}
-                          className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-1.5 font-semibold"
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-
-                    <div
-                      ref={advancedConditionStackRef}
-                      className="mt-3 grid max-h-64 gap-2 overflow-y-auto"
-                    >
-                      {draftAdvancedConditions.map((condition, index) => {
-                        const field = FILTER_FIELDS.find((item) => item.key === condition.field);
-
-                        return (
-                          <div
-                            key={condition.id}
-                            className="flex flex-wrap items-center gap-3 rounded-md bg-[var(--zb-grid-sunk)] p-3"
-                          >
-                            <span className="text-xs text-[var(--zb-grid-muted)]">
-                              Condition {index + 1}
-                            </span>
-                            <button
-                              type="button"
-                              aria-label={`Change field for condition ${index + 1}: ${field?.label ?? condition.field}`}
-                              aria-pressed={advancedPickerConditionId === condition.id}
-                              onClick={() => openAdvancedFieldPicker(condition.id)}
-                              className="min-w-0 flex-1 rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-left text-sm text-ink hover:opacity-80"
-                            >
-                              <span className="break-words">{field?.label ?? condition.field}</span>
-                              {condition.operator === "is" ? (
-                                <span className="ml-2 text-sm text-[var(--zb-grid-ink)]">Is</span>
-                              ) : null}
-                              {condition.value?.length ? (
-                                <span className="ml-2 text-sm font-medium text-[var(--zb-grid-ink)]">
-                                  {condition.value.join(", ")}
-                                </span>
-                              ) : null}
-                              <span className="ml-2 text-xs text-[var(--zb-grid-muted)]">
-                                Change field
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Remove condition ${index + 1}`}
-                              onClick={() => {
-                                setDraftAdvancedConditions((current) =>
-                                  current.filter((item) => item.id !== condition.id),
-                                );
-                                if (advancedPickerConditionId === condition.id) {
-                                  setAdvancedPickerConditionId(null);
-                                }
-                              }}
-                              className="rounded-md border border-[var(--zb-grid-rule)] px-3 py-2 text-sm text-[var(--zb-grid-muted)] hover:bg-[var(--zb-grid-hover)]"
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const id = `advanced-new-${draftAdvancedConditions.length + 1}`;
-                        setDraftAdvancedConditions((current) => [
-                          ...current,
-                          { id, field: "program" },
-                        ]);
-                        setAdvancedPickerConditionId(id);
-                      }}
-                      className="mt-3 cursor-pointer text-sm font-medium text-[var(--zb-grid-muted)] hover:text-[var(--zb-grid-ink)]"
-                    >
-                      + Add condition
-                    </button>
-
-                    {advancedPickerConditionId ? (
-                      <div className="mt-4 rounded-md border border-[var(--zb-grid-rule)] p-3">
-                        <p className="text-sm font-medium">Select field for condition</p>
-                        <FilterFieldPicker
-                          label="Advanced filter fields"
-                          selectedField={
-                            draftAdvancedConditions.find(
-                              (condition) => condition.id === advancedPickerConditionId,
-                            )?.field ?? null
-                          }
-                          usage={filterUsage}
-                          onSelect={selectAdvancedField}
-                        />
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
-
-                {riskScreenEditorOpen ? (
-                  <div className="rounded-lg border border-[var(--zb-grid-rule)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-sm font-semibold">Simple Filter</span>
-                      <div className="flex gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDraftRiskScreenValue(committedRiskScreenValue);
-                            setRiskScreenEditorOpen(false);
-                          }}
-                          className="cursor-pointer rounded-md px-3 py-1.5 text-[var(--zb-grid-muted)] transition-colors hover:bg-[var(--zb-grid-sunk)]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          disabled={!draftRiskScreenValue}
-                          onClick={handleApplyRiskScreenFilter}
-                          className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-1.5 font-semibold transition-colors hover:opacity-80 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                      <label className="grid gap-1 text-xs">
-                        <span className="font-medium">Field</span>
-                        <input
-                          aria-label="Filter field"
-                          value="Risk Screen"
-                          readOnly
-                          className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2"
-                        />
-                      </label>
-
-                      <label className="grid gap-1 text-xs">
-                        <span className="font-medium">Operator</span>
-                        <input
-                          aria-label="Filter operator"
-                          value="is"
-                          readOnly
-                          className="rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2"
-                        />
-                      </label>
-
-                      <label className="grid gap-1 text-xs">
-                        <span className="font-medium">Value</span>
-                        <select
-                          ref={riskScreenValueRef}
-                          aria-label="Risk Screen value"
-                          value={draftRiskScreenValue ?? ""}
-                          onChange={(event) => setDraftRiskScreenValue(event.target.value || null)}
-                          className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink"
-                        >
-                          <option value="">Select a value</option>
-                          {[
-                            "Ideation with plan",
-                            "Ideation, no plan",
-                            "Passive ideation",
-                            "None reported",
-                          ].map((value) => (
-                            <option key={value} value={value}>
-                              {value}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    <p className="mt-2 text-xs text-[var(--zb-grid-muted)]">
-                      Choose a Risk Screen value before applying this filter.
-                    </p>
-                  </div>
-                ) : null}
-                {groupEditorOpen ? (
-                  <div className="rounded-lg border border-[var(--zb-grid-rule)] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-sm font-semibold">Group Editor</span>
-                      <div className="flex gap-2 text-xs">
-                        <button
-                          type="button"
-                          onClick={handleCancelGroupEditor}
-                          className="cursor-pointer rounded-md px-3 py-1.5 text-[var(--zb-grid-muted)] hover:bg-[var(--zb-grid-sunk)]"
-                        >
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleApplyGroup}
-                          className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-1.5 font-semibold"
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                      <label className="grid gap-1 text-xs">
-                        <span className="font-medium">Field</span>
-                        <select
-                          aria-label="Group field"
-                          value={draftGroup?.key ?? ""}
-                          onChange={(event) =>
-                            setDraftGroup(
-                              event.target.value
-                                ? {
-                                    key: event.target.value,
-                                    direction: draftGroup?.direction ?? "ascending",
-                                  }
-                                : null,
-                            )
-                          }
-                          className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink"
-                        >
-                          <option value="">No grouping</option>
-                          <option value="cssrs">Risk Screen</option>
-                          <option value="program">Program</option>
-                        </select>
-                      </label>
-
-                      <label className="grid gap-1 text-xs">
-                        <span className="font-medium">Direction</span>
-                        <select
-                          aria-label="Group direction"
-                          value={draftGroup?.direction ?? "ascending"}
-                          disabled={!draftGroup}
-                          onChange={(event) =>
-                            setDraftGroup((current) =>
-                              current
-                                ? {
-                                    ...current,
-                                    direction: event.target.value as DataGridGroup["direction"],
-                                  }
-                                : current,
-                            )
-                          }
-                          className="rounded-md border border-[var(--zb-grid-rule)] bg-paper px-3 py-2 text-ink disabled:opacity-50"
-                        >
-                          <option value="ascending">A to Z</option>
-                          <option value="descending">Z to A</option>
-                        </select>
-                      </label>
-                    </div>
-                    <p className="mt-2 text-xs text-[var(--zb-grid-muted)]">
-                      Grouping changes the committed criterion. The row hierarchy is not part of
-                      this preview.
-                    </p>
-                  </div>
-                ) : null}
-              </>
-            ) : null
-          }
-          criteria={
-            <div className="flex w-full flex-nowrap items-center gap-2 overflow-x-auto text-xs [&>*]:shrink-0">
-              {group ? (
-                <button
-                  type="button"
-                  title={`Grouped by ${getGroupFieldLabel(group.key)}, ${getGroupDirectionLabel(group.direction)}. Activate to edit grouping.`}
-                  aria-label={`Grouped by ${getGroupFieldLabel(group.key)}, ${getGroupDirectionLabel(group.direction)}. Activate to edit grouping.`}
-                  onClick={handleOpenGroupEditor}
-                  className="cursor-pointer rounded-md bg-[var(--zb-grid-sunk)] px-3 py-2 hover:opacity-80"
-                >
-                  Group by: {getGroupFieldLabel(group.key)}
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={() =>
-                  setViewConfig((current) => ({
-                    ...current,
-                    columns:
-                      current.columns === savedBaseline.columns
-                        ? current.columns === "Wide"
-                          ? "Compact"
-                          : "Wide"
-                        : savedBaseline.columns,
-                  }))
+                  ) : undefined
                 }
-                className={`cursor-pointer rounded-md border px-3 py-2 ${
-                  viewConfig.columns !== savedBaseline.columns
-                    ? "border-[var(--zb-grid-ink)] bg-[var(--zb-grid-sunk)] text-[var(--zb-grid-ink)]"
-                    : "border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)]"
-                }`}
-              >
-                Columns: {viewConfig.columns}
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenEditor}
-                aria-label={`Edit Sort criteria. ${committedSort.length} ${
-                  committedSort.length === 1 ? "field" : "fields"
-                } currently applied.`}
-                className={`cursor-pointer rounded-md px-3 py-2 transition-colors ${
-                  editorOpen
-                    ? "border border-[var(--zb-grid-accent)] bg-[var(--zb-grid-sunk)] font-semibold"
-                    : "bg-[var(--zb-grid-sunk)] hover:opacity-80"
-                }`}
-              >
-                Sort: {committedSort.length} {committedSort.length === 1 ? "field" : "fields"}
-              </button>
-              {committedAdvancedConditions.length > 0 ? (
-                <button
-                  type="button"
-                  onClick={openAdvancedEditor}
-                  className="cursor-pointer rounded-md bg-[var(--zb-grid-sunk)] px-3 py-2 hover:opacity-80"
-                >
-                  Advanced filter: {committedAdvancedConditions.length} rules
-                </button>
-              ) : null}
-              <button
-                type="button"
-                onClick={openSimpleFieldPicker}
-                className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2 font-semibold hover:opacity-80"
-              >
-                Add Filter
-              </button>
-              <span className="rounded-md bg-[var(--zb-grid-sunk)] px-3 py-2">
-                Status: Archived
-              </span>
-              {committedSimpleConditions
-                .filter(
-                  (condition) => condition.field === "status" && (condition.value?.length ?? 0) > 0,
-                )
-                .map((condition) => (
-                  <button
-                    key={condition.id}
-                    type="button"
-                    aria-label={`Edit Status filter: ${condition.value?.join(", ")}`}
-                    onClick={() => openSimpleFilterEditor(condition.id)}
-                    className={`cursor-pointer rounded-full border px-3 py-1 text-xs transition-colors ${
-                      simplePickerOpen &&
-                      (activeSimpleConditionId === condition.id ||
-                        simpleFilterPendingClear?.id === condition.id)
-                        ? "border-[var(--zb-grid-ink)] bg-[var(--zb-grid-sunk)] font-semibold"
-                        : "border-[var(--zb-grid-ink)] hover:bg-[var(--zb-grid-sunk)]"
-                    }`}
-                  >
-                    Status: {condition.value?.join(", ")}
-                  </button>
-                ))}
-              {committedRiskScreenValue && (
-                <span className="rounded-md bg-[var(--zb-grid-sunk)] px-3 py-2">
-                  Risk Screen: {committedRiskScreenValue}
-                </span>
-              )}
-            </div>
+                onDismissFilterPicker={() => setFilterPickerOpen(false)}
+                onEdit={(id) => chips.find((chip) => chip.id === id)?.edit()}
+                onRemove={(id) => removeCriteria(chips.filter((chip) => chip.id === id))}
+                onClearAll={() => removeCriteria(chips)}
+              />
+            </>
           }
-
           maxHeight="20rem"
           identify={identify}
           sort={sort}
           group={group}
-          onGroupChange={handleCommitGroup}
+          onGroupChange={(nextGroup) => {
+            const commit = () => {
+              handleCommitGroup(nextGroup);
+              setCriteriaUndo(null);
+            };
+            if (groupEditorOpen) leaveCriteria(commit);
+            else commit();
+          }}
           onFilterColumn={handleOpenRiskScreenFilter}
           columnPinning={columnPinning}
           onColumnPinningChange={setColumnPinning}
           sortRanks={sortRules}
           onClearSort={(columnKey) => {
-            const nextCommittedSort = committedSort.filter((label) => {
-              switch (label) {
-                case "Name · A to Z":
-                case "Name · Z to A":
-                  return columnKey !== "name";
-                case "PHQ-9 · High to Low":
-                case "PHQ-9 · Low to High":
-                  return columnKey !== "phq9";
-                case "Risk Screen · Declared order":
-                case "Risk Screen · Reverse declared order":
-                  return columnKey !== "cssrs";
-                case "Priority · High to Low":
-                case "Priority · Low to High":
-                  return columnKey !== "risk";
-                case "Next Contact · Soonest first":
-                case "Next Contact · Newest to Oldest":
-                  return columnKey !== "due";
-                default:
-                  return true;
-              }
-            });
-
-            setCommittedSort(nextCommittedSort);
-            setSort(getPrimarySort(nextCommittedSort));
-            setViewConfig((current) => ({
-              ...current,
-              sort: nextCommittedSort,
-            }));
+            const clear = () => {
+              commitSort(
+                committedSort.filter((label) => getPrimarySort([label])?.key !== columnKey),
+              );
+              setCriteriaUndo(null);
+            };
+            if (editorOpen) leaveCriteria(clear);
+            else clear();
           }}
           onSortChange={handleHeaderSortChange}
           selectedKeys={selected}
@@ -2884,6 +2815,24 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
           {...rest}
         />
 
+        {criteriaUndo ? (
+          <DataGridCriteriaUndo
+            key={criteriaUndo.id}
+            entry={criteriaUndo}
+            onClose={() => setCriteriaUndo(null)}
+          />
+        ) : null}
+        {criteriaExit ? (
+          <DataGridCriteriaDiscardDialog
+            title={criteriaExit.title}
+            description={criteriaExit.description}
+            onKeepEditing={() => setCriteriaExit(null)}
+            onDiscard={() => {
+              setCriteriaExit(null);
+              criteriaExit.run();
+            }}
+          />
+        ) : null}
         {savedViewNotifications.length > 0 ? (
           <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex max-h-[calc(100dvh-2rem)] w-[324px] max-w-[calc(100vw-2rem)] flex-col gap-2 overflow-y-auto">
             {savedViewNotifications.map((notification) => (
@@ -3201,80 +3150,6 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
           </form>
         ) : null}
       </dialog>
-
-      {pendingExit && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="discard-dialog-title"
-            aria-describedby="discard-dialog-description"
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                event.preventDefault();
-                handleDismissConfirmation();
-                return;
-              }
-
-              if (event.key === "Tab") {
-                const first = keepEditingRef.current;
-                const last = discardChangesRef.current;
-
-                if (event.shiftKey && document.activeElement === first) {
-                  event.preventDefault();
-                  last?.focus();
-                } else if (!event.shiftKey && document.activeElement === last) {
-                  event.preventDefault();
-                  first?.focus();
-                }
-              }
-            }}
-            className="w-full max-w-md rounded-xl border border-rule bg-paper p-5 text-ink shadow-xl"
-          >
-            <h2 id="discard-dialog-title" className="text-base font-semibold">
-              Discard Unsaved Changes?
-            </h2>
-
-            <p id="discard-dialog-description" className="mt-2 text-sm text-[var(--zb-grid-muted)]">
-              {pendingExit === "sort"
-                ? `Applying ${pendingSortAction?.label ?? "the selected Sort"} will discard your unsaved Sort changes. Do you want to continue?`
-                : pendingExit === "view"
-                  ? `Switching to ${pendingView ?? "another"} view will discard ${
-                      draftModified && viewModified
-                        ? "your unsaved Sort changes and view settings"
-                        : draftModified
-                          ? "your unsaved Sort changes"
-                          : "your unsaved view settings"
-                    }. Do you want to continue?`
-                  : pendingExit === "hide" && simplePickerOpen && simpleDraftModified
-                    ? "Hiding Criteria Summary will discard your unsaved Simple Filter changes. Do you want to continue?"
-                    : pendingExit === "simple-cancel"
-                      ? "You have unsaved Simple Filter changes. Do you want to discard them?"
-                      : "You have unsaved Sort changes. Do you want to discard them?"}
-            </p>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                ref={keepEditingRef}
-                type="button"
-                onClick={handleKeepEditing}
-                className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] px-3 py-2 text-sm"
-              >
-                Keep Editing
-              </button>
-
-              <button
-                ref={discardChangesRef}
-                type="button"
-                onClick={handleDiscardChanges}
-                className="cursor-pointer rounded-md border border-[var(--zb-grid-rule)] bg-[var(--zb-grid-sunk)] px-3 py-2 text-sm font-semibold text-ink transition-colors hover:opacity-80"
-              >
-                Discard Changes
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 }

@@ -82,6 +82,7 @@ import {
   Pencil,
   Pin,
   PinOff,
+  Plus,
   RotateCcw,
   Import,
   Save,
@@ -563,6 +564,8 @@ export interface DataGridProps<Row> {
    */
   toolbar?: React.ReactNode;
   criteria?: React.ReactNode;
+  /** Render the coverage sentence under the criteria instead of in the masthead. */
+  coveragePlacement?: "masthead" | "criteria";
   filterPanel?: React.ReactNode;
   /** Saved views rendered by the built-in grid toolbar. */
   savedViews?: DataGridSavedViewsConfig;
@@ -953,6 +956,7 @@ export function DataGrid<Row>({
   note,
   toolbar,
   criteria,
+  coveragePlacement = "masthead",
   filterPanel,
   savedViews,
   search,
@@ -1001,6 +1005,7 @@ export function DataGrid<Row>({
   const reactId = React.useId();
   const gridId = id ?? `zb-grid-${reactId}`;
   const titleId = `${gridId}-title`;
+  const criteriaCoverageId = `${gridId}-criteria-coverage`;
 
   const [uncontrolledSort, setUncontrolledSort] = React.useState<GridSort | null>(defaultSort);
   const [hiddenColumnKeys, setHiddenColumnKeys] = React.useState<Set<string>>(() => new Set());
@@ -3602,7 +3607,9 @@ export function DataGrid<Row>({
           is its qualification; that is a structural difference, so it is
           structure rather than a typographic trick.
         */}
-          <p className="zb-grid__coverage">{describeGridCoverage(displayedCoverage)}</p>
+          {coveragePlacement === "masthead" ? (
+            <p className="zb-grid__coverage">{describeGridCoverage(displayedCoverage)}</p>
+          ) : null}
           {coverage.predicate || coverage.asOf ? (
             <p className="zb-grid__predicate">
               {coverage.predicate}
@@ -5011,6 +5018,12 @@ export function DataGrid<Row>({
         </div>
       ) : null}
 
+      {coveragePlacement === "criteria" ? (
+        <p className="zb-grid__criteria-coverage" id={criteriaCoverageId}>
+          {describeGridCoverage(displayedCoverage)}
+        </p>
+      ) : null}
+
       {/*
         One strip above the header, with two things that can occupy it.
 
@@ -5091,6 +5104,7 @@ export function DataGrid<Row>({
           className="zb-grid__table"
           role="grid"
           {...labelling}
+          aria-describedby={coveragePlacement === "criteria" ? criteriaCoverageId : undefined}
           /* Against the cohort, not the page. A reader on row 3 of 24 in a
              cohort of 1,438 is told exactly that; -1 is ARIA's "the total is
              not known", which is the honest value when the source will not
@@ -6497,4 +6511,561 @@ function Cell({
 
   if (children !== undefined && children !== null) return <>{children}</>;
   return <>{typeof value === "boolean" ? (value ? "Yes" : "No") : String(value)}</>;
+}
+
+export type DataGridCriterionKind = "group" | "sort" | "advanced" | "filter";
+
+export interface DataGridCriterion {
+  id: string;
+  kind: DataGridCriterionKind;
+  label: string;
+  description?: string;
+}
+
+const criterionKinds = ["group", "sort", "advanced", "filter"] as const;
+const criterionNames = { group: "Group", sort: "Sort", advanced: "Advanced", filter: "Filters" };
+const criterionIcons = { group: Layers, sort: ArrowDownUp, advanced: List, filter: null };
+
+function CriterionLabel({ criterion }: { criterion: DataGridCriterion }) {
+  const Icon = criterionIcons[criterion.kind];
+  return (
+    <>
+      {Icon ? <Icon size={14} aria-hidden="true" /> : null}
+      <span>{criterion.label}</span>
+    </>
+  );
+}
+
+export interface DataGridCriteriaBarProps {
+  criteria: readonly DataGridCriterion[];
+  activeId?: string;
+  onEdit: (id: string) => void;
+  onRemove: (id: string) => void;
+  onAddFilter: () => void;
+  filterPicker?: React.ReactNode;
+  onDismissFilterPicker?: () => void;
+  onClearAll: () => void;
+}
+
+/** Responsive row of applied criteria. Criterion values and their execution belong to the host. */
+export function DataGridCriteriaBar({
+  criteria,
+  activeId,
+  onEdit,
+  onRemove,
+  onAddFilter,
+  filterPicker,
+  onDismissFilterPicker,
+  onClearAll,
+}: DataGridCriteriaBarProps) {
+  const rowRef = React.useRef<HTMLDivElement>(null);
+  const measureRef = React.useRef<HTMLDivElement>(null);
+  const moreRef = React.useRef<HTMLButtonElement>(null);
+  const popupRef = React.useRef<HTMLDivElement>(null);
+  const addRef = React.useRef<HTMLButtonElement>(null);
+  const filterPickerRef = React.useRef<HTMLDivElement>(null);
+  const popupId = React.useId();
+  const filterPickerId = React.useId();
+  const [visibleCount, setVisibleCount] = React.useState(0);
+  const [open, setOpen] = React.useState(false);
+  const ordered = criterionKinds.flatMap((kind) => criteria.filter((item) => item.kind === kind));
+  const dividerAfter = ordered.filter(({ kind }) => kind === "group" || kind === "sort").length;
+  const overflow = ordered.slice(visibleCount);
+  const popupOpen = open && overflow.length > 0;
+
+  React.useLayoutEffect(() => {
+    const row = rowRef.current;
+    const measurement = measureRef.current;
+    if (!row || !measurement) return;
+
+    const update = () => {
+      const available = row.getBoundingClientRect().width;
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0;
+      const widths = Array.from(measurement.children, (node) => node.getBoundingClientRect().width);
+      const [add = 0, clear = 0, more = 0, divider = 0, ...chips] = widths;
+      const actionsWidth = add + (chips.length ? clear + gap : 0);
+      const dividerWidth = dividerAfter > 0 ? divider + gap : 0;
+      const allWidth = chips.reduce(
+        (width, chip) => width + chip + gap,
+        actionsWidth + dividerWidth,
+      );
+      if (allWidth <= available) {
+        setVisibleCount(chips.length);
+        return;
+      }
+      let used = actionsWidth + more + gap + dividerWidth;
+      let count = 0;
+      for (const width of chips) {
+        if (used + width + gap > available) break;
+        used += width + gap;
+        count++;
+      }
+
+      setVisibleCount(count);
+    };
+
+    update();
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
+    observer?.observe(row);
+    observer?.observe(measurement);
+    Array.from(measurement.children, (child) => observer?.observe(child));
+    window.addEventListener("resize", update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", update);
+    };
+  }, [dividerAfter, criteria.length]);
+
+  useToolbarPopoverPosition(popupOpen, moreRef, popupRef, "start");
+  const pickerOpen = filterPicker != null;
+  useToolbarPopoverPosition(pickerOpen, addRef, filterPickerRef, "start");
+  React.useLayoutEffect(() => {
+    if (pickerOpen) {
+      filterPickerRef.current?.querySelector<HTMLElement>("input, button, select")?.focus();
+    }
+  }, [pickerOpen]);
+
+  React.useEffect(() => {
+    if (!popupOpen && !pickerOpen) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!(event.target instanceof Node)) return;
+      if (!popupRef.current?.contains(event.target) && !moreRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+      if (
+        pickerOpen &&
+        !filterPickerRef.current?.contains(event.target) &&
+        !addRef.current?.contains(event.target)
+      ) {
+        onDismissFilterPicker?.();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    return () => document.removeEventListener("pointerdown", dismiss);
+  }, [onDismissFilterPicker, pickerOpen, popupOpen]);
+
+  const restoreFocus = (id?: string, remove = false) => {
+    requestAnimationFrame(() => {
+      const controls = Array.from(
+        rowRef.current?.querySelectorAll<HTMLButtonElement>("[data-criterion-edit]") ?? [],
+      );
+      const next = controls.find((button) => button.dataset.criterionEdit === id);
+      (next ?? moreRef.current ?? (remove ? null : controls.at(-1)) ?? addRef.current)?.focus();
+    });
+  };
+
+  const renderChip = (criterion: DataGridCriterion, inOverflow = false) => (
+    <span className="zb-grid__criterion-tag" key={criterion.id}>
+      <button
+        type="button"
+        className="zb-grid__criterion-label"
+        data-criterion-edit={criterion.id}
+        data-grid-tooltip={criterion.description ?? criterion.label}
+        aria-label={`Edit ${criterion.label}`}
+        aria-expanded={activeId === criterion.id}
+        onClick={() => {
+          if (inOverflow) {
+            moreRef.current?.focus();
+            setOpen(false);
+          }
+          onEdit(criterion.id);
+        }}
+      >
+        <CriterionLabel criterion={criterion} />
+      </button>
+      <button
+        type="button"
+        className="zb-grid__criterion-remove"
+        aria-label={`Remove ${criterion.label}`}
+        onClick={() => {
+          const adjacent =
+            ordered[ordered.indexOf(criterion) + 1] ?? ordered[ordered.indexOf(criterion) - 1];
+          onRemove(criterion.id);
+          if (!inOverflow) restoreFocus(adjacent?.id, true);
+          else if (overflow.length === 1) {
+            setOpen(false);
+            restoreFocus(adjacent?.id, true);
+          } else {
+            requestAnimationFrame(() => {
+              popupRef.current?.querySelector<HTMLButtonElement>("[data-criterion-edit]")?.focus();
+            });
+          }
+        }}
+      >
+        <X size={14} aria-hidden="true" />
+      </button>
+    </span>
+  );
+
+  const shown = ordered.slice(0, visibleCount);
+  const visibleDivider = Math.min(dividerAfter, shown.length);
+  return (
+    <div
+      className="zb-grid__criteria-bar"
+      onBlur={(event) => {
+        if (
+          event.relatedTarget instanceof Node &&
+          event.currentTarget.contains(event.relatedTarget)
+        )
+          return;
+        setOpen(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || (!popupOpen && !pickerOpen)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (pickerOpen) {
+          addRef.current?.focus();
+          onDismissFilterPicker?.();
+        } else {
+          moreRef.current?.focus();
+          setOpen(false);
+        }
+      }}
+    >
+      <div className="zb-grid__criteria-row" ref={rowRef}>
+        {shown.slice(0, visibleDivider).map((item) => renderChip(item))}
+        {visibleDivider > 0 ? (
+          <span className="zb-grid__criteria-divider" aria-hidden="true" />
+        ) : null}
+        {shown.slice(visibleDivider).map((item) => renderChip(item))}
+        {overflow.length > 0 ? (
+          <button
+            type="button"
+            ref={moreRef}
+            className="zb-grid__criteria-action zb-grid__criteria-more"
+            aria-label={`${overflow.length} more criteria`}
+            aria-expanded={popupOpen}
+            aria-controls={popupOpen ? popupId : undefined}
+            data-grid-criteria-more
+            onClick={() => setOpen((current) => !current)}
+          >
+            +{overflow.length}
+          </button>
+        ) : null}
+        {popupOpen ? (
+          <div
+            ref={popupRef}
+            id={popupId}
+            className="zb-grid__criteria-popover"
+            role="region"
+            aria-label="More criteria"
+          >
+            {criterionKinds.map((kind) => {
+              const items = overflow.filter((item) => item.kind === kind);
+              return items.length ? (
+                <div key={kind} className="zb-grid__criteria-popover-group">
+                  <strong>{criterionNames[kind]}</strong>
+                  {items.map((item) => renderChip(item, true))}
+                </div>
+              ) : null;
+            })}
+          </div>
+        ) : null}
+        <button
+          type="button"
+          ref={addRef}
+          className="zb-grid__criteria-action"
+          data-grid-criteria-add
+          aria-expanded={onDismissFilterPicker ? pickerOpen : undefined}
+          aria-controls={pickerOpen ? filterPickerId : undefined}
+          onClick={() => {
+            if (pickerOpen) onDismissFilterPicker?.();
+            else onAddFilter();
+          }}
+        >
+          <Plus size={14} aria-hidden="true" /> Add filter
+        </button>
+        {pickerOpen ? (
+          <div
+            id={filterPickerId}
+            ref={filterPickerRef}
+            className="zb-grid__criteria-popover zb-grid__criteria-picker"
+          >
+            {filterPicker}
+          </div>
+        ) : null}
+        {criteria.length > 0 ? (
+          <button
+            type="button"
+            className="zb-grid__criteria-action zb-grid__criteria-clear"
+            onClick={() => {
+              onClearAll();
+              requestAnimationFrame(() => {
+                if (
+                  !rowRef.current?.contains(document.activeElement) &&
+                  document.activeElement === document.body
+                ) {
+                  addRef.current?.focus();
+                }
+              });
+            }}
+          >
+            Clear all
+          </button>
+        ) : null}
+      </div>
+      {/* The measuring row keeps an intrinsic width, even when most chips are in overflow. */}
+      <div className="zb-grid__criteria-measurer" aria-hidden="true">
+        <div className="zb-grid__criteria-row" ref={measureRef}>
+          <span className="zb-grid__criteria-action">
+            <Plus size={14} /> Add filter
+          </span>
+          <span className="zb-grid__criteria-action">Clear all</span>
+          <span className="zb-grid__criteria-action zb-grid__criteria-more">
+            +{criteria.length}
+          </span>
+          <span className="zb-grid__criteria-divider" />
+          {ordered.map((item) => (
+            <span className="zb-grid__criterion-tag" key={item.id}>
+              <span className="zb-grid__criterion-label">
+                <CriterionLabel criterion={item} />
+              </span>
+              <span className="zb-grid__criterion-remove">
+                <X size={14} />
+              </span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export interface DataGridCriteriaWorkspaceProps {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+  onCancel: () => void;
+  onApply: () => void | Promise<void>;
+  applyLabel?: string;
+  applyUnavailable?: string;
+  actions?: React.ReactNode;
+}
+
+/** The inline editor shell. Keep drafts in the host and resolve Apply only when committed. */
+export function DataGridCriteriaWorkspace({
+  title,
+  description,
+  children,
+  onCancel,
+  onApply,
+  applyLabel = "Apply",
+  applyUnavailable,
+  actions,
+}: DataGridCriteriaWorkspaceProps) {
+  const editorRef = React.useRef<HTMLElement>(null);
+  const pending = React.useRef(false);
+  const [applying, setApplying] = React.useState(false);
+  const [error, setError] = React.useState("");
+
+  React.useLayoutEffect(() => {
+    const editor = editorRef.current;
+    const trigger = document.activeElement;
+    const grid = editor?.closest(".zb-grid");
+    const first = editor?.querySelector<HTMLElement>(
+      ".zb-grid__criteria-workspace-body :is(button, input, select, textarea, [tabindex]):not(:disabled):not([readonly]):not([tabindex='-1'])",
+    );
+    (first ?? editor)?.focus({ preventScroll: true });
+    return () => {
+      if (!(trigger instanceof HTMLElement)) return;
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+        else grid?.querySelector<HTMLElement>("[data-grid-criteria-add]")?.focus();
+      });
+    };
+  }, []);
+
+  const apply = async () => {
+    if (applyUnavailable || pending.current) return;
+    pending.current = true;
+    setApplying(true);
+    setError("");
+    try {
+      await onApply();
+    } catch {
+      setError("Couldn’t apply changes. The grid still shows the previous results. Try again.");
+    } finally {
+      pending.current = false;
+      setApplying(false);
+    }
+  };
+
+  return (
+    <section
+      className="zb-grid__criteria-workspace"
+      aria-label={`${title} editor`}
+      ref={editorRef}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.defaultPrevented) return;
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          if (!pending.current) onCancel();
+        } else if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          event.stopPropagation();
+          void apply();
+        }
+      }}
+    >
+      <h3 className="zb-grid__criteria-heading">{title}</h3>
+      <div className="zb-grid__criteria-workspace-body">
+        <p>{description}</p>
+        {error ? <p role="alert">{error}</p> : null}
+        {children}
+      </div>
+      <div className="zb-grid__criteria-workspace-actions">
+        {actions}
+        <button
+          type="button"
+          className="zb-grid__criteria-action"
+          disabled={applying}
+          onClick={onCancel}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="zb-grid__criteria-primary"
+          aria-disabled={Boolean(applying || applyUnavailable)}
+          data-grid-tooltip={applying ? "Applying changes…" : applyUnavailable}
+          onClick={() => void apply()}
+        >
+          {applyLabel}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+export function DataGridCriteriaDiscardDialog({
+  title,
+  description,
+  onKeepEditing,
+  onDiscard,
+}: {
+  title: string;
+  description: string;
+  onKeepEditing: () => void;
+  onDiscard: () => void;
+}) {
+  const dialogRef = React.useRef<HTMLDialogElement>(null);
+  const keepRef = React.useRef<HTMLButtonElement>(null);
+  const id = React.useId();
+
+  React.useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    const previous = document.activeElement;
+    dialog?.showModal();
+    keepRef.current?.focus();
+    return () => {
+      if (dialog?.open) dialog.close();
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      role="alertdialog"
+      className="zb-grid__criteria-discard"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-description`}
+      onCancel={(event) => {
+        event.preventDefault();
+        onKeepEditing();
+      }}
+    >
+      <h3 id={`${id}-title`}>{title}</h3>
+      <p id={`${id}-description`}>{description}</p>
+      <div>
+        <button
+          ref={keepRef}
+          type="button"
+          className="zb-grid__criteria-action"
+          onClick={onKeepEditing}
+        >
+          Keep editing
+        </button>
+        <button type="button" className="zb-grid__criteria-action" onClick={onDiscard}>
+          Discard
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+export interface DataGridCriteriaUndoEntry {
+  message: string;
+  restore: () => void;
+}
+
+/** Shows the most recent removal. The host owns the snapshot that Undo restores. */
+export function DataGridCriteriaUndo({
+  entry,
+  onClose,
+}: {
+  entry: DataGridCriteriaUndoEntry;
+  onClose: () => void;
+}) {
+  const [paused, setPaused] = React.useState(false);
+  const [focused, setFocused] = React.useState(false);
+  const [restored, setRestored] = React.useState(false);
+  const undoRef = React.useRef<HTMLButtonElement>(null);
+  const closeRef = React.useRef(onClose);
+  const previousFocusRef = React.useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    closeRef.current = onClose;
+  }, [onClose]);
+  React.useEffect(() => {
+    if (paused || focused) return;
+    const timer = window.setTimeout(() => closeRef.current(), 8000);
+    return () => window.clearTimeout(timer);
+  }, [entry, focused, paused, restored]);
+  React.useEffect(() => {
+    const focusUndo = (event: KeyboardEvent) => {
+      if (event.key !== "F8" || !undoRef.current) return;
+      event.preventDefault();
+      previousFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      undoRef.current.focus();
+    };
+    document.addEventListener("keydown", focusUndo);
+    return () => document.removeEventListener("keydown", focusUndo);
+  }, []);
+
+  return (
+    <div
+      className="zb-grid__criteria-undo"
+      onPointerEnter={() => setPaused(true)}
+      onPointerLeave={() => setPaused(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && previousFocusRef.current) {
+          event.preventDefault();
+          previousFocusRef.current.focus();
+        }
+      }}
+    >
+      <span role="status">{restored ? "Restored." : entry.message}</span>
+      {!restored ? (
+        <button
+          type="button"
+          ref={undoRef}
+          onClick={() => {
+            entry.restore();
+            previousFocusRef.current?.focus();
+            setFocused(false);
+            setRestored(true);
+          }}
+        >
+          Undo
+        </button>
+      ) : null}
+    </div>
+  );
 }

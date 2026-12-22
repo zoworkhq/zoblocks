@@ -6222,6 +6222,13 @@ export const CATALOG: ComponentDoc[] = [
         "required": false
       },
       {
+        "name": "coveragePlacement",
+        "type": "'masthead' | 'criteria'",
+        "description": "Render the coverage sentence under the criteria instead of in the masthead.",
+        "required": false,
+        "default": "\"masthead\""
+      },
+      {
         "name": "criteria",
         "type": "React.ReactNode",
         "description": "",
@@ -6531,6 +6538,13 @@ export const CATALOG: ComponentDoc[] = [
             "required": false
           },
           {
+            "name": "coveragePlacement",
+            "type": "'masthead' | 'criteria'",
+            "description": "Render the coverage sentence under the criteria instead of in the masthead.",
+            "required": false,
+            "default": "\"masthead\""
+          },
+          {
             "name": "criteria",
             "type": "React.ReactNode",
             "description": "",
@@ -6754,6 +6768,159 @@ export const CATALOG: ComponentDoc[] = [
             "type": "DataGridViewSettingsConfig",
             "description": "Optional host-controlled display settings action.",
             "required": false
+          }
+        ]
+      },
+      {
+        "name": "DataGridCriteriaBar",
+        "props": [
+          {
+            "name": "criteria",
+            "type": "readonly DataGridCriterion[]",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onAddFilter",
+            "type": "() => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onClearAll",
+            "type": "() => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onEdit",
+            "type": "(id: string) => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onRemove",
+            "type": "(id: string) => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "activeId",
+            "type": "string",
+            "description": "",
+            "required": false
+          },
+          {
+            "name": "filterPicker",
+            "type": "React.ReactNode",
+            "description": "",
+            "required": false
+          },
+          {
+            "name": "onDismissFilterPicker",
+            "type": "(() => void)",
+            "description": "",
+            "required": false
+          }
+        ]
+      },
+      {
+        "name": "DataGridCriteriaWorkspace",
+        "props": [
+          {
+            "name": "children",
+            "type": "React.ReactNode",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onApply",
+            "type": "() => void | Promise<void>",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onCancel",
+            "type": "() => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "actions",
+            "type": "React.ReactNode",
+            "description": "",
+            "required": false
+          },
+          {
+            "name": "applyLabel",
+            "type": "string",
+            "description": "",
+            "required": false,
+            "default": "\"Apply\""
+          },
+          {
+            "name": "applyUnavailable",
+            "type": "string",
+            "description": "",
+            "required": false
+          }
+        ]
+      },
+      {
+        "name": "DataGridCriteriaDiscardDialog",
+        "props": [
+          {
+            "name": "description",
+            "type": "string",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onDiscard",
+            "type": "() => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onKeepEditing",
+            "type": "() => void",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "title",
+            "type": "string",
+            "description": "",
+            "required": true
+          }
+        ]
+      },
+      {
+        "name": "DataGridCriteriaUndo",
+        "props": [
+          {
+            "name": "entry",
+            "type": "DataGridCriteriaUndoEntry",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onClose",
+            "type": "() => void",
+            "description": "",
+            "required": true
           }
         ]
       }
