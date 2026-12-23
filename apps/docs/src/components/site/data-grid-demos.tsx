@@ -216,8 +216,6 @@ const SEARCHABLE_FIELD_VALUES: Record<SearchableFieldKey, (row: CaseloadRow) => 
     provider: (row) => [row.clinician],
   };
 
-const DEFAULT_SEARCH_SCOPE: readonly SearchableFieldKey[] = ["client", "provider"];
-
 const SEARCH_COLUMN_KEYS: Record<SearchableFieldKey, string> = {
   client: "name",
   provider: "clinician",
