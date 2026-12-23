@@ -1,7 +1,16 @@
 "use client";
 
 import { useLayoutEffect, useState } from "react";
-import { Accordion, Switch, Timeline } from "@zoblocks/react";
+import { ZoBlocksHost, zoblocksPrimitives } from "@zoblocks/host-react";
+import "@zoblocks/host-react/host.css";
+import {
+  Accordion,
+  ClinicalStatus,
+  DatePicker,
+  Switch,
+  Timeline,
+  plainDate,
+} from "@zoblocks/react";
 import { VISION_KINDS, VISION_LABELS, simulateVision, type VisionKind } from "@zoblocks/theme";
 import {
   AxisGroup,
@@ -9,17 +18,23 @@ import {
   CopyButton,
   Panel,
   Preview,
+  Select,
   StatusChip,
   Toolbar,
 } from "@/components/ui";
 import type { ThemeName } from "@/lib/token-editor";
+import styles from "./playground.module.css";
 
 type Density = "patient" | "standard" | "clinical";
+
+const sampleVisitDate = plainDate(2026, 8, 26);
+const sampleFollowUpDate = plainDate(2026, 8, 28);
 
 export interface PlaygroundTheme {
   slug: string;
   name: string;
   liveVersion: number | null;
+  stylesheet: string | null;
   /** Resolved semantic tokens per theme, and the component tokens they reach. */
   resolved: Record<ThemeName, Record<string, string>>;
   dependents: Record<string, string[]>;
@@ -33,13 +48,7 @@ export interface PlaygroundTheme {
  * is the thing a reviewer most needs to check and cannot check by reading hex
  * values.
  *
- * What this screen deliberately does *not* do is render ZoBlocks components
- * inside Ant Design or Material UI. It could only do that by importing them,
- * and the app never resolves a UI framework — that is the architectural
- * claim the whole bridge design rests on, and an app that quietly broke it
- * to make a demo prettier would be arguing against its own product. The
- * cross-framework proof is `e2e/bridge-hosts.spec.ts`, which mounts one
- * `Application.tsx` under antd, under MUI, and under neither.
+ * The review uses the plain ZoBlocks host barrel so it adds no UI framework to the Playground.
  */
 export function Playground({ themes }: { themes: readonly PlaygroundTheme[] }) {
   const [slug, setSlug] = useState(themes[0]?.slug ?? "");
@@ -93,6 +102,9 @@ export function Playground({ themes }: { themes: readonly PlaygroundTheme[] }) {
   const [density, setDensity] = useState<Density>("standard");
   const [vision, setVision] = useState<VisionKind | "none">("none");
 
+  const [note, setNote] = useState("");
+  const [saved, setSaved] = useState(false);
+
   const active = themes.find((entry) => entry.slug === slug) ?? themes[0];
   if (!active) return null;
 
@@ -114,34 +126,28 @@ export function Playground({ themes }: { themes: readonly PlaygroundTheme[] }) {
     }
   }
 
-  const snippet = setupSnippet(active);
+  const snippet = active.stylesheet ? setupSnippet(active.stylesheet, theme, density) : null;
+  const draft =
+    active.liveVersion === null ? "Draft · unpublished" : `Draft · live is v${active.liveVersion}`;
+  const { Button, Input, Tabs } = zoblocksPrimitives;
 
   return (
     <div className="space-y-5">
       <Toolbar>
-        {/*
-          With one theme this was a segmented control holding a single option:
-          the same border, height and radius as the switches beside it, and
-          nothing happened when you pressed it. Identical form, different
-          behaviour — the mapping problem, on a screen whose whole job is to
-          demonstrate a design system.
-          
-          One theme is a fact and reads as one. Two or more is a choice and
-          gets the control.
-        */}
-        {themes.length > 1 ? (
-          <AxisGroup
-            label="Theme"
-            value={slug}
-            onChange={setSlug}
-            options={themes.map((entry) => ({ value: entry.slug, label: entry.name }))}
-          />
-        ) : (
-          <div>
-            <p className="eyebrow mb-1.5 text-[0.5625rem] text-graphite-soft">Theme</p>
-            <p className="py-1.5 text-[0.8125rem] font-medium text-ink">{active.name}</p>
-          </div>
-        )}
+        <label className="block min-w-0">
+          <span className="eyebrow mb-1.5 block text-[0.5625rem] text-graphite-soft">Theme</span>
+          <Select
+            value={active.slug}
+            onChange={(event) => setSlug(event.target.value)}
+            className="h-[2.375rem] py-0 focus:border-rule-strong focus:ring-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          >
+            {themes.map((entry) => (
+              <option key={entry.slug} value={entry.slug}>
+                {entry.name}
+              </option>
+            ))}
+          </Select>
+        </label>
         <AxisGroup
           label="Mode"
           value={theme}
@@ -183,15 +189,133 @@ export function Playground({ themes }: { themes: readonly PlaygroundTheme[] }) {
         </Callout>
       )}
 
+      <p className="body-sm">{draft}</p>
       <Preview
-        label={`${active.name} — ${theme}, ${density} density`}
+        label={`${active.name} — ${theme}, ${density} density · ${draft}`}
         tokens={tokens}
         theme={theme}
         density={density}
         className={settling ? "zb-settling" : undefined}
       >
-        <div className="space-y-6">
-          <section aria-labelledby="pg-flags" className="space-y-3">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section
+            aria-labelledby="pg-review"
+            className="min-w-0 space-y-3 rounded-lg border border-[var(--zb-border)] bg-[var(--zb-surface)] p-4"
+          >
+            <h3 id="pg-review" className="text-[0.8125rem] font-semibold">
+              Patient review
+            </h3>
+            <ZoBlocksHost mode={theme === "dark" ? "dark" : "light"} className={styles.sample}>
+              <Tabs
+                aria-label="Patient review"
+                className="[&_[role=tabpanel]]:min-h-40"
+                items={[
+                  {
+                    key: "note",
+                    label: "Review note",
+                    children: (
+                      <div className="space-y-3">
+                        <p className="text-sm">
+                          Check <a href="#pg-detail">observation details</a> before adding a note.
+                        </p>
+                        <Input
+                          label="Review note"
+                          className={styles.focusExample}
+                          value={note}
+                          onChange={(event) => {
+                            setNote(event.target.value);
+                            setSaved(false);
+                          }}
+                        />
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button type="primary" onClick={() => setSaved(true)}>
+                            Save sample note
+                          </Button>
+                          <Button
+                            onClick={() => {
+                              setNote("");
+                              setSaved(false);
+                            }}
+                          >
+                            Clear note
+                          </Button>
+                          {saved && <span role="status">Sample note saved in this preview.</span>}
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: "summary",
+                    label: "History",
+                    children: (
+                      <Timeline
+                        aria-label="Admission history"
+                        items={[
+                          { key: "admit", content: "Admitted to ward 4B" },
+                          { key: "review", content: "Consultant review" },
+                          { key: "discharge", content: "Discharge planned" },
+                        ]}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </ZoBlocksHost>
+          </section>
+
+          <section
+            aria-labelledby="pg-detail"
+            className="min-w-0 space-y-3 rounded-lg border border-[var(--zb-border)] bg-[var(--zb-surface)] p-4"
+          >
+            <h3 id="pg-detail" className="text-[0.8125rem] font-semibold">
+              Detail
+            </h3>
+            <Accordion
+              items={[
+                {
+                  key: "obs",
+                  label: "Observations",
+                  // `summary` is the slot that makes a collapsed row worth
+                  // reading: a header saying only "Observations" costs an
+                  // interaction to learn anything.
+                  summary: "K⁺ 5.9 mmol/L · high",
+                  children: (
+                    <p className="flex flex-wrap items-center gap-2">
+                      Serum potassium 5.9 mmol/L · reference 3.5–5.1
+                      <ClinicalStatus scale="criticality" step="high" />
+                    </p>
+                  ),
+                },
+                {
+                  key: "meds",
+                  label: "Medications",
+                  summary: "None active",
+                  children: "No active prescriptions",
+                },
+              ]}
+            />
+          </section>
+
+          <section
+            aria-labelledby="pg-follow-up"
+            className="min-w-0 space-y-3 rounded-lg border border-[var(--zb-border)] bg-[var(--zb-surface)] p-4"
+          >
+            <h3 id="pg-follow-up" className="text-[0.8125rem] font-semibold">
+              Follow-up date
+            </h3>
+            <div className="overflow-x-auto p-1">
+              <DatePicker
+                variant="calendar"
+                defaultValue={sampleFollowUpDate}
+                now={sampleVisitDate}
+              />
+            </div>
+          </section>
+
+          <section
+            aria-labelledby="pg-flags"
+            className="min-w-0 space-y-3 rounded-lg border border-[var(--zb-border)] bg-[var(--zb-surface)] p-4"
+          >
             <h3 id="pg-flags" className="text-[0.8125rem] font-semibold">
               Flags
             </h3>
@@ -209,61 +333,24 @@ export function Playground({ themes }: { themes: readonly PlaygroundTheme[] }) {
               <Switch id="pg-consent" label="Research consent" value={false} />
             </div>
           </section>
-
-          <section aria-labelledby="pg-history" className="space-y-3">
-            <h3 id="pg-history" className="text-[0.8125rem] font-semibold">
-              History
-            </h3>
-            <Timeline
-              aria-label="Admission history"
-              items={[
-                { key: "admit", content: "Admitted to ward 4B" },
-                { key: "review", content: "Consultant review" },
-                { key: "discharge", content: "Discharge planned" },
-              ]}
-            />
-          </section>
-
-          <section aria-labelledby="pg-detail" className="space-y-3">
-            <h3 id="pg-detail" className="text-[0.8125rem] font-semibold">
-              Detail
-            </h3>
-            <Accordion
-              items={[
-                {
-                  key: "obs",
-                  label: "Observations",
-                  // `summary` is the slot that makes a collapsed row worth
-                  // reading: a header saying only "Observations" costs an
-                  // interaction to learn anything.
-                  summary: "K⁺ 5.9 mmol/L · above reference",
-                  children: "Serum potassium 5.9 mmol/L · reference 3.5–5.1",
-                },
-                {
-                  key: "meds",
-                  label: "Medications",
-                  summary: "None active",
-                  children: "No active prescriptions",
-                },
-              ]}
-            />
-          </section>
         </div>
       </Preview>
 
       <Panel
         title="Use this theme"
-        description="Link the published stylesheet and set the two attributes. No build step, no JavaScript, and no flash of unstyled content."
-        actions={<CopyButton value={snippet}>Copy setup</CopyButton>}
+        description="Link the live stylesheet and set the selected mode and density on your document."
+        actions={snippet ? <CopyButton value={snippet}>Copy setup</CopyButton> : undefined}
       >
-        <pre className="instrument overflow-x-auto p-4 font-mono text-[0.6875rem] leading-relaxed">
-          {snippet}
-        </pre>
-        {active.liveVersion === null && (
-          <p className="body-sm mt-3 flex flex-wrap items-center gap-2 text-graphite">
-            <StatusChip tone="warn">draft</StatusChip>
-            This theme has never been published, so the URL above does not exist yet. Publish it and
-            the version in the path becomes real.
+        {snippet ? (
+          <pre className="instrument overflow-x-auto p-4 font-mono text-[0.6875rem] leading-relaxed">
+            {snippet}
+          </pre>
+        ) : (
+          <p className="body-sm flex flex-wrap items-center gap-2 text-graphite">
+            {active.liveVersion === null && <StatusChip tone="warn">draft</StatusChip>}
+            {active.liveVersion === null
+              ? "Publish this theme to get its stylesheet URL."
+              : "The stylesheet URL is unavailable."}
           </p>
         )}
       </Panel>
@@ -271,22 +358,16 @@ export function Playground({ themes }: { themes: readonly PlaygroundTheme[] }) {
   );
 }
 
-/**
- * The setup, as a customer would paste it.
- *
- * Two attributes and a stylesheet. `data-zb-theme` and `data-zb-density` go on
- * the *root* element rather than a wrapper, because the semantic and component
- * tiers are declared at `:root` and a `var()` resolves at the element that
- * declares it — scoping the attributes to a subtree moves the primitives and
- * leaves the rest behind.
- */
-function setupSnippet(theme: PlaygroundTheme): string {
-  const version = theme.liveVersion ?? 1;
+function setupSnippet(url: string, theme: ThemeName, density: Density): string {
   return [
-    "<!-- The version is in the URL, so these bytes never change. -->",
-    `<link rel="stylesheet" href="/t/{org}/${theme.slug}@${version}.css">`,
-    "",
-    "<!-- On <html>, not a wrapper: the token tiers are declared at :root. -->",
-    '<html data-zb-theme="light" data-zb-density="standard">',
+    "<!doctype html>",
+    `<html lang="en" data-zb-theme="${theme}" data-zb-density="${density}">`,
+    "  <head>",
+    '    <meta charset="utf-8">',
+    "    <title>ZoBlocks theme</title>",
+    `    <link rel="stylesheet" href="${url}">`,
+    "  </head>",
+    "  <body></body>",
+    "</html>",
   ].join("\n");
 }

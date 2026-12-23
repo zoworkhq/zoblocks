@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
+import { consolePublicOrigin, absoluteStylesheetUrl } from "@/lib/stylesheet-url";
 import { redirect } from "next/navigation";
 import { ObjectId } from "mongodb";
 import { z } from "zod";
@@ -128,9 +129,10 @@ export async function publishThemeAction(form: FormData): Promise<ActionResult> 
 
   return run(async () => {
     const auth = await authorize("theme.publish");
+    const origin = await consolePublicOrigin();
     const { version, href } = await publishTheme(auth, await baseTokens(), new ObjectId(themeId));
     revalidatePath("/themes");
-    return `Published v${version}. Link ${href} from your application.`;
+    return `Published v${version}. Link ${absoluteStylesheetUrl(origin, href)} from your application.`;
   });
 }
 

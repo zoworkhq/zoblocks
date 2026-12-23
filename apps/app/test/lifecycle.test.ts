@@ -10,12 +10,13 @@
 
 import { describe, expect, it } from "vitest";
 import { loadTokenSource } from "../../../scripts/gen/tokens/load";
-import type { TokenSource } from "@zoblocks/tokens/validate";
+import { generateRamp, type TokenSource } from "@zoblocks/tokens/validate";
 import {
   ThemeError,
   checkTheme,
   createTheme,
   publishTheme,
+  saveBrand,
   rollbackTheme,
   saveDraft,
   versionCss,
@@ -27,6 +28,23 @@ const tokens = async () => (base ??= await loadTokenSource());
 
 /** Pale enough that white-on-it fails, so the gate has something to refuse. */
 const UNREADABLE = { ref: { brand: { "600": "#cfeee6", "700": "#d6f2ea", "800": "#e0f5ef" } } };
+
+describe("saveBrand", () => {
+  it("saves a passing ramp and preserves it when a replacement is refused", async () => {
+    const auth = await actingAs(await seedOrg("Northwind", "northwind"));
+    const { id } = await createTheme(auth, { name: "Clinical", brandColour: "#1d63c9" });
+    const ramp = generateRamp("#42597f")!;
+
+    await expect(saveBrand(auth, await tokens(), id, ramp)).resolves.toEqual({ steps: 11 });
+    const saved = async () => storedTokens(await auth.data.themes.findOne({ _id: id })).ref.brand;
+    expect(await saved()).toEqual(ramp);
+
+    await expect(saveBrand(auth, await tokens(), id, { ...ramp, 700: "#ffffff" })).rejects.toThrow(
+      "problem(s) with that ramp",
+    );
+    expect(await saved()).toEqual(ramp);
+  });
+});
 
 describe("create", () => {
   it("derives a slug and a full ramp from one colour", async () => {

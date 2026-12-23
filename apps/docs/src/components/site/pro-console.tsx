@@ -1,9 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { ANCHOR_STEP, RAMP_STEPS, contrastBetween, generateRamp } from "@zoblocks/tokens/validate";
+import { ANCHOR_STEP, RAMP_STEPS } from "@zoblocks/tokens/validate";
 import { simulateVision, type VisionKind } from "@zoblocks/theme/vision";
 import { Figma, ShoppingBag, SlidersHorizontal, Users } from "lucide-react";
+import type { DemoResult, DemoSurface } from "@/lib/pro-console-demo";
 import { CONSOLE_ALSO, CONSOLE_TILES } from "@/lib/premium";
 import {
   AntDesignMark,
@@ -49,52 +50,9 @@ import {
  *
  * ## The numbers are the console's own
  *
- * `generateRamp` and `contrastBetween` come from `@zoblocks/tokens/validate`
- * and `simulateVision` from `@zoblocks/theme/vision` — the same functions the
- * server calls before it will emit a stylesheet. Nothing here is a screenshot,
- * so nothing here can drift from the product. The brand colours are the one
- * deliberate exception to the tokens-only rule: they are a customer's brand,
- * which is the subject of the page rather than the chrome around it.
+ * The server supplies resolved console tokens and real gate results. The
+ * browser applies the selected vision simulation to those resolved colours.
  */
-
-/**
- * Five brands, muted on purpose and measured before being chosen.
- *
- * Desaturated mid-tones with the hues spread wide, because the interesting
- * question is what the gate says about a colour a real customer would hand
- * over. Their lightness sits near the 600 step's own target so every ramp
- * reads dark-to-light in order.
- *
- * Three pass. `Basil` misses the floor by a tenth and `Seafoam` misses it by a
- * lot, and neither was arranged — eighteen muted candidates were measured and
- * the greens and teals are simply the ones that struggle. White text on a mid
- * green is hard, which is the whole argument the gate exists to make.
- */
-const BRANDS = [
-  { name: "Slate", seed: "#42597f" },
-  { name: "Mauve", seed: "#7d5570" },
-  { name: "Clay", seed: "#9a6048" },
-  { name: "Basil", seed: "#4f8459" },
-  { name: "Seafoam", seed: "#4f9e93" },
-] as const;
-
-/** The customer's paper. Not this page's — see the note on colours above. */
-const PAPER = "#ffffff";
-
-type Ramp = Record<(typeof RAMP_STEPS)[number], string>;
-
-/**
- * Three pairs a theme cannot ship without: a filled action, a link on the page
- * ground, and text on a tinted panel. 4.5:1 is the WCAG AA floor for body
- * text, and the floor the console applies.
- */
-const CHECKS: { id: string; label: string; fg: (r: Ramp) => string; bg: (r: Ramp) => string }[] = [
-  { id: "action", label: "Label on brand 600", fg: () => PAPER, bg: (r) => r[600] },
-  { id: "link", label: "Link on paper", fg: (r) => r[700], bg: () => PAPER },
-  { id: "panel", label: "Brand on brand 50", fg: (r) => r[600], bg: (r) => r[50] },
-];
-
-const FLOOR = 4.5;
 
 /**
  * The published path, in the shape `themeHref` produces.
@@ -106,100 +64,20 @@ const FLOOR = 4.5;
  */
 const publishedHref = (version: number) => `/t/northwind/northwind-clinical@${version}.css`;
 
-interface Reading {
-  id: string;
-  label: string;
-  ink: string;
-  ground: string;
-  ratio: number;
-  ok: boolean;
-}
-
-interface Result {
-  name: string;
-  seed: string;
-  ramp: Ramp;
-  readings: Reading[];
-  passes: boolean;
-  /** Absent when the gate blocked it, which is the point of it being optional. */
-  version?: number;
-}
-
-/**
- * Every brand run through the console's own two functions, once, at load.
- *
- * Deriving all five up front rather than the current one per render lets the
- * version numbers be assigned in list order, so a brand's published URL is the
- * same every time the tour returns to it. That is what "immutable" means, and
- * it is impossible to show if the number is recomputed from whatever the
- * reader last clicked. It also leaves the component with no derivation in it
- * at all.
- */
-const RESULTS: Result[] = (() => {
-  let version = 7;
-  return BRANDS.map(({ name, seed }) => {
-    const ramp = generateRamp(seed) as Ramp;
-    const readings = CHECKS.map(({ id, label, fg, bg }) => {
-      const ink = fg(ramp);
-      const ground = bg(ramp);
-      const ratio = contrastBetween(ink, ground) ?? 0;
-      return { id, label, ink, ground, ratio, ok: ratio >= FLOOR };
-    });
-    const passes = readings.every((r) => r.ok);
-    // A blocked theme never takes a version. The next passing one gets the
-    // number it did not, exactly as the console would hand them out.
-    return { name, seed, ramp, readings, passes, version: passes ? version++ : undefined };
-  });
-})();
-
-const FIRST = RESULTS[0]!;
-const PUBLISHED = RESULTS.filter((r) => r.version !== undefined).reverse();
-
-/**
- * What is serving while a brand is only a draft.
- *
- * The last brand before this one that got through the gate, wrapping so index
- * zero has an answer. Never the current brand: the thing being shown is that
- * an edit does not reach a running application, and a panel where the draft
- * and the live theme are the same colour shows nothing.
- */
-function liveBefore(index: number): Result {
-  for (let step = 1; step <= RESULTS.length; step += 1) {
-    const candidate = RESULTS[(index - step + RESULTS.length) % RESULTS.length];
-    if (candidate?.version !== undefined) return candidate;
+function liveBefore(results: readonly DemoResult[], index: number): DemoResult {
+  for (let step = 1; step <= results.length; step += 1) {
+    const candidate = results[(index - step + results.length) % results.length]!;
+    if (candidate.version !== undefined) return candidate;
   }
-  return FIRST;
+  return results[0]!;
 }
 
-/**
- * A whole application surface derived from one ramp.
- *
- * The neutrals are fixed rather than brand-derived, and that is load-bearing:
- * ink on ground is the one pair here that must hold whatever a visitor picks.
- * The brand goes where a customer's brand actually goes — the accent, the
- * tinted selection, the rules. `apps/docs/test/pro-console-contrast.test.ts`
- * measures every combination this can reach.
- */
-export function surfaceFor(ramp: Ramp, mode: "light" | "dark", vision: VisionKind | null) {
-  const dark = mode === "dark";
-  const raw = {
-    ground: dark ? ramp[950] : "#ffffff",
-    sunk: dark ? ramp[900] : ramp[50],
-    ink: dark ? "#f8fafc" : "#0f172a",
-    muted: dark ? "#cbd5e1" : "#475569",
-    rule: dark ? ramp[800] : ramp[100],
-    ruleStrong: dark ? ramp[700] : ramp[200],
-    accent: dark ? ramp[400] : ramp[600],
-    accentInk: dark ? ramp[950] : "#ffffff",
-    accentSoft: dark ? ramp[900] : ramp[100],
-  };
-  if (!vision) return raw;
+export function surfaceFor(surface: DemoSurface, vision: VisionKind | null): DemoSurface {
+  if (!vision) return surface;
   return Object.fromEntries(
-    Object.entries(raw).map(([key, value]) => [key, simulateVision(value, vision) ?? value]),
-  ) as typeof raw;
+    Object.entries(surface).map(([key, value]) => [key, simulateVision(value, vision) ?? value]),
+  ) as DemoSurface;
 }
-
-export { RESULTS };
 
 const MODES = [
   { id: "light", name: "Light" },
@@ -228,7 +106,7 @@ const WORKLIST = [
 ];
 
 /**
- * Where the anchor step lands in each host's own vocabulary, and each host's
+ * Where the button accent lands in each host's own vocabulary, and each host's
  * own mark.
  *
  * The marks come from `framework-marks.tsx`, which already carries them for
@@ -261,25 +139,20 @@ const ALSO_ICON = {
 
 const ALSO = CONSOLE_ALSO.map((item) => ({ ...item, Icon: ALSO_ICON[item.id] }));
 
-export function ProConsole() {
+export function ProConsole({ results }: { results: readonly DemoResult[] }) {
   const [index, setIndex] = React.useState(0);
   const [mode, setMode] = React.useState<"light" | "dark">("light");
   const [modePicked, setModePicked] = React.useState(false);
   const [density, setDensity] = React.useState(1);
   const [vision, setVision] = React.useState<VisionKind | null>(null);
 
-  const brand = RESULTS[index] ?? FIRST;
+  const brand = results[index] ?? results[0]!;
   const { ramp, readings, passes, version } = brand;
-  const live = liveBefore(index);
+  const live = liveBefore(results, index);
 
   /*
    * The theme anything shipped is wearing: the draft when it passes, the last
    * published one when it does not.
-   *
-   * The console's real behaviour, and also what keeps this page accessible.
-   * The applied surface paints white on step 600, which is exactly the pair
-   * the gate refuses, so drawing a blocked draft there would put a genuine
-   * contrast failure on a page about a contrast gate.
    */
   /*
    * The preview follows the site's theme until somebody chooses for it.
@@ -307,8 +180,12 @@ export function ProConsole() {
   }, [modePicked]);
 
   const applied = passes ? brand : live;
-  const worn = applied.ramp;
-  const surface = React.useMemo(() => surfaceFor(worn, mode, vision), [worn, mode, vision]);
+  const worn = applied.surfaces[mode];
+  const surface = React.useMemo(() => surfaceFor(worn, vision), [worn, vision]);
+  const published = results.filter((entry) => entry.version !== undefined).reverse();
+  const recent = published.slice(0, 3);
+  const history =
+    version !== undefined && !recent.includes(brand) ? [...recent.slice(0, 2), brand] : recent;
   const rowHeight = (DENSITIES[density] ?? DENSITIES[1]).row;
 
   return (
@@ -316,7 +193,7 @@ export function ProConsole() {
       {/* ---- the input, above the grid, because everything answers to it ---- */}
       <div className="pbentoBar">
         <div className="pbentoPicker" role="group" aria-label="Brand colour">
-          {RESULTS.map((option, i) => (
+          {results.map((option, i) => (
             <button
               key={option.seed}
               type="button"
@@ -363,6 +240,8 @@ export function ProConsole() {
                 "--s-rule": surface.rule,
                 "--s-rule-strong": surface.ruleStrong,
                 "--s-accent": surface.accent,
+                "--s-accent-hover": surface.accentHover,
+                "--s-focus-ring": surface.focusRing,
                 "--s-accent-ink": surface.accentInk,
                 "--s-accent-soft": surface.accentSoft,
                 "--s-row": rowHeight,
@@ -484,6 +363,7 @@ export function ProConsole() {
               <li
                 key={reading.id}
                 data-ok={reading.ok ? "" : undefined}
+                data-floor={reading.floor}
                 style={{ "--i": i } as React.CSSProperties}
               >
                 {/* The pair as colour, never as letters: a failing pair set in
@@ -505,8 +385,8 @@ export function ProConsole() {
           </ul>
           <p className="pbentoVerdict" data-ok={passes ? "" : undefined}>
             {passes
-              ? `All three clear ${FLOOR.toFixed(1)}:1.`
-              : `${readings.filter((r) => !r.ok).length} of 3 below ${FLOOR.toFixed(1)}:1. Publish refused.`}
+              ? "The publish checks passed."
+              : `${brand.problemCount} accessibility failure(s). Publish refused.`}
           </p>
         </section>
 
@@ -521,7 +401,7 @@ export function ProConsole() {
             </p>
           </header>
           <ol className="pbentoVersions" key={`deliver-${brand.seed}`}>
-            {PUBLISHED.slice(0, 3).map((entry, i) => (
+            {history.map((entry, i) => (
               <li
                 key={entry.seed}
                 data-current={entry.seed === applied.seed ? "" : undefined}
@@ -549,7 +429,13 @@ export function ProConsole() {
               <li
                 key={id}
                 data-host={id}
-                style={{ "--i": i, "--h-accent": worn[ANCHOR_STEP] } as React.CSSProperties}
+                style={
+                  {
+                    "--i": i,
+                    "--h-accent": applied.surfaces.light.accent,
+                    "--h-ink": applied.surfaces.light.accentInk,
+                  } as React.CSSProperties
+                }
               >
                 <span className="pbentoHostName">
                   <Mark className="pbentoHostMark" />

@@ -571,7 +571,7 @@ test.describe("@app the theme list", () => {
     // The version-pinned URL, which is the one thing a developer comes to this
     // screen for and the one thing it never used to show.
     const copied = await page.evaluate(() => navigator.clipboard.readText());
-    expect(copied).toContain(`/t/northwind/${THEME}@`);
+    expect(copied).toContain(`${new URL(BASE).origin}/t/northwind/${THEME}@`);
     expect(copied).toMatch(/@\d+\.css$/);
   });
 });
@@ -1062,5 +1062,79 @@ test.describe("@app brand artwork", () => {
 
     await slot(page, "Favicon").getByRole("button", { name: "Remove" }).click();
     await slot(page, "Mark, on light").getByRole("button", { name: "Remove" }).click();
+  });
+});
+
+test.describe("@app Playground", () => {
+  test("applies each review control and embeds the published stylesheet", async ({
+    page,
+    browser,
+  }) => {
+    await signIn(page);
+    const draft = `Playground pink ${Date.now()}`;
+    await page.goto(`${BASE}/themes/new`);
+    await page.getByLabel("Theme name").fill(draft);
+    await page.getByLabel("Brand colour").fill("#c02675");
+    await page.getByRole("button", { name: "Create theme" }).click();
+    await expect(page.getByRole("heading", { name: draft })).toBeVisible();
+    await page.goto(`${BASE}/playground`);
+
+    const themeSelect = page.getByRole("combobox", { name: "Theme", exact: true });
+    const choose = (group: string, name: string) =>
+      page
+        .getByRole("radiogroup", { name: group, exact: true })
+        .getByRole("radio", { name, exact: true })
+        .click();
+    const preview = page.getByRole("region", { name: /density · Draft/ });
+    const surface = preview.locator(":scope > [data-zb-theme]");
+    const button = preview.getByRole("button", { name: "Save sample note" });
+    const colour = () => button.evaluate((element) => getComputedStyle(element).backgroundColor);
+
+    await themeSelect.selectOption({ label: "Northwind Health Clinical" });
+    await choose("Mode", "Light");
+    await expect(surface).toHaveAttribute("data-zb-theme", "light");
+    const northwind = await colour();
+    await themeSelect.selectOption({ label: draft });
+    await expect(preview).toHaveAccessibleName(new RegExp(draft));
+    await expect.poll(colour).not.toBe(northwind);
+    await expect(page.getByRole("button", { name: "Copy setup" })).toHaveCount(0);
+
+    await choose("Mode", "Dark");
+    await expect(surface).toHaveAttribute("data-zb-theme", "dark");
+    await choose("Density", "Clinical");
+    await expect(surface).toHaveAttribute("data-zb-density", "clinical");
+    await preview.getByRole("button", { name: /Observations/ }).click();
+    const clinicalColour = () =>
+      preview
+        .getByText("High", { exact: true })
+        .evaluate((element) => getComputedStyle(element).color);
+    const normal = await colour();
+    const clinical = await clinicalColour();
+    await choose("Vision", "Deuteranopia");
+    await expect.poll(colour).not.toBe(normal);
+    await expect.poll(clinicalColour).not.toBe(clinical);
+
+    await themeSelect.selectOption({ label: "Northwind Health Clinical" });
+    await expect(preview).toHaveAccessibleName(/Draft · live is v\d+/);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.getByRole("button", { name: "Copy setup" }).click();
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await expect.poll(copied).toContain('data-zb-theme="dark" data-zb-density="clinical"');
+    const snippet = await copied();
+    expect(snippet).toContain(`${new URL(BASE).origin}/t/northwind/northwind-clinical@`);
+    const embed = await browser.newPage();
+    try {
+      const stylesheet = embed.waitForResponse((response) =>
+        /\/t\/northwind\/northwind-clinical@\d+\.css$/.test(response.url()),
+      );
+      await embed.setContent(snippet);
+      expect((await stylesheet).ok()).toBe(true);
+      const brandInput = await embed.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue("--zb-ref-brand-600").trim(),
+      );
+      expect(brandInput).toMatch(/^#[0-9a-f]{6}$/i);
+    } finally {
+      await embed.close();
+    }
   });
 });

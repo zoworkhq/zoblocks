@@ -404,6 +404,15 @@
   font-weight: 600;
 }
 
+.pro .pbentoAppCta:hover {
+  background: var(--s-accent-hover);
+}
+
+.pro .pbentoAppGhost {
+  outline: 1px solid var(--s-focus-ring);
+  outline-offset: 2px;
+}
+
 .pro .pbentoAppTabs {
   display: flex;
   gap: 1.125rem;
@@ -760,7 +769,7 @@
   padding: 0.375rem 0.75rem;
   border-radius: 0.375rem;
   background: var(--h-accent);
-  color: #ffffff;
+  color: var(--h-ink);
   font-size: 0.75rem;
   font-weight: 600;
   line-height: 1.2;

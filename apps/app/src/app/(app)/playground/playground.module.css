@@ -1,0 +1,36 @@
+.sample a {
+  color: var(--zb-accent);
+  text-decoration: underline;
+}
+
+.sample :global(.zb-host-tabs__tab):hover {
+  background: var(--zb-accent-wash);
+}
+
+.sample :global(.zb-host-tabs__tab)[aria-selected="true"] {
+  background: var(--zb-accent-muted);
+  border-block-end-color: var(--zb-accent-border);
+  color: var(--zb-text);
+}
+
+.sample :global(.zb-host-tabs__tab)[aria-selected="true"]:hover {
+  background: var(--zb-accent-subtle);
+}
+
+.focusExample {
+  max-inline-size: 24rem;
+}
+
+.focusExample :global(.zb-host-field__input) {
+  border-color: var(--zb-border-strong);
+}
+
+.focusExample :global(.zb-host-field__input:not(:focus-visible)) {
+  outline: 1px solid var(--zb-focus-ring);
+  outline-offset: 2px;
+}
+
+.sample a:focus-visible {
+  outline: 2px solid var(--zb-focus-ring);
+  outline-offset: 2px;
+}

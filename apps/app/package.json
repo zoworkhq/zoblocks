@@ -29,6 +29,7 @@
     "@zoblocks/bridge-mui": "workspace:*",
     "@zoblocks/cli": "workspace:*",
     "@zoblocks/copilot-react": "workspace:*",
+    "@zoblocks/host-react": "workspace:*",
     "@zoblocks/react": "workspace:*",
     "@zoblocks/theme": "workspace:*",
     "@zoblocks/tokens": "workspace:*",

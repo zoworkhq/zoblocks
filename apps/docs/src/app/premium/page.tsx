@@ -9,6 +9,7 @@ import { RevealRoot } from "@/components/site/interactions";
 import { DesignPacks } from "@/components/site/design-packs";
 import { NOTIFY_PREMIUM, NotifyDialog } from "@/components/site/notify-dialog";
 import { ProConsole } from "@/components/site/pro-console";
+import { demoResults } from "@/lib/pro-console-demo";
 import { ZoworkDesk } from "@/components/site/zowork-desk";
 
 export const metadata: Metadata = {
@@ -106,7 +107,7 @@ export default function PremiumPage() {
             Set a brand colour, check contrast before release, and publish a versioned stylesheet.
           </PartHead>
           <div className="proWrap">
-            <ProConsole />
+            <ProConsole results={demoResults} />
           </div>
         </section>
 

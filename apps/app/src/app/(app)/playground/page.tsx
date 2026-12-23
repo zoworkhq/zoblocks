@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { THEME_NAMES, type ThemeName } from "@zoblocks/theme";
+import { THEME_NAMES, themeHref, type ThemeName } from "@zoblocks/theme";
 import { requireMember } from "@/lib/auth";
 import { scoped } from "@/db/scope";
 import { baseTokens } from "@/lib/base-tokens";
 import { buildEditorModel } from "@/lib/token-editor";
+import { consolePublicOrigin, absoluteStylesheetUrl } from "@/lib/stylesheet-url";
 import { EmptyState, PageHeader } from "@/components/ui";
 import { Playground, type PlaygroundTheme } from "./Playground";
 
@@ -20,7 +21,11 @@ export default async function PlaygroundPage() {
   const member = await requireMember();
   const data = scoped(member.orgId);
   const themes = await data.themes.find().sort({ updatedAt: -1 }).toArray();
-  const source = await baseTokens();
+  const [source, org, origin] = await Promise.all([
+    baseTokens(),
+    data.organisation.get(),
+    consolePublicOrigin(),
+  ]);
 
   const models: PlaygroundTheme[] = themes.map((theme) => {
     const resolved = {} as Record<ThemeName, Record<string, string>>;
@@ -38,6 +43,10 @@ export default async function PlaygroundPage() {
       slug: theme.slug,
       name: theme.name,
       liveVersion: theme.liveVersion,
+      stylesheet:
+        org && theme.liveVersion !== null
+          ? absoluteStylesheetUrl(origin, themeHref(org.slug, theme.slug, theme.liveVersion))
+          : null,
       resolved,
       dependents,
     };

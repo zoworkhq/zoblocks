@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { contrastBetween } from "@zoblocks/tokens/validate";
+import light from "@zoblocks/tokens/tokens/semantic/light.json";
+import dark from "@zoblocks/tokens/tokens/semantic/dark.json";
+import { contrastBetween, type RampStep } from "@zoblocks/tokens/validate";
 import { VISION_KINDS } from "@zoblocks/theme/vision";
-import { RESULTS, surfaceFor } from "@/components/site/pro-console";
+import { demoResults } from "@/lib/pro-console-demo";
+import { surfaceFor } from "@/components/site/pro-console";
 
 /**
  * The Pro tour's application preview is `aria-hidden`, and axe therefore never
@@ -23,15 +26,34 @@ const EDGE_FLOOR = 3;
 
 const MODES = ["light", "dark"] as const;
 
-/**
- * Only the themes that got through the gate.
- *
- * Not a convenience: the tour paints `passes ? brand : live`, so a blocked
- * draft never reaches the preview. `Basil` measures 4.40:1 and `Seafoam`
- * 3.16:1 on exactly the pair the preview's filled action paints, which is why
- * both are blocked and why the preview keeps wearing the last published theme.
- */
-const WEARABLE = RESULTS.filter((r) => r.passes);
+const WEARABLE = demoResults.filter((result) => result.passes);
+
+it("matches product semantic steps for the button, hover, and focus ring", () => {
+  for (const [mode, tokens] of [
+    ["light", light],
+    ["dark", dark],
+  ] as const) {
+    for (const brand of demoResults) {
+      const surface = surfaceFor(brand.surfaces[mode], null);
+      for (const [field, token] of [
+        ["accent", tokens.accent],
+        ["accentHover", tokens["accent-hover"]],
+        ["focusRing", tokens["focus-ring"]],
+      ] as const) {
+        const reference = /^\{ref\.brand\.(\d+)\}$/.exec(token.$value);
+        expect(reference, `${mode} ${field} must reference the brand ramp`).not.toBeNull();
+        expect(surface[field]).toBe(brand.ramp[Number(reference?.[1]) as RampStep]);
+      }
+    }
+  }
+});
+
+it("refuses a demo brand that fails the real publish gate", () => {
+  const seafoam = demoResults.find((brand) => brand.name === "Seafoam");
+  expect(seafoam?.passes).toBe(false);
+  expect(seafoam?.version).toBeUndefined();
+  expect(seafoam?.problemCount).toBeGreaterThan(0);
+});
 
 const at = (fg: string, bg: string) => contrastBetween(fg, bg) ?? 0;
 
@@ -43,7 +65,7 @@ describe("every theme the preview can wear is readable", () => {
   for (const brand of WEARABLE) {
     for (const mode of MODES) {
       it(`${brand.name} · ${mode}`, () => {
-        const s = surfaceFor(brand.ramp, mode, null);
+        const s = surfaceFor(brand.surfaces[mode], null);
 
         expect(at(s.ink, s.ground), "ink on ground").toBeGreaterThanOrEqual(TEXT_FLOOR);
         expect(at(s.muted, s.ground), "muted on ground").toBeGreaterThanOrEqual(TEXT_FLOOR);
@@ -70,18 +92,13 @@ describe("every theme the preview can wear is readable", () => {
  * pass the gate and then read poorly to somebody — that is the reason the
  * preview has a colour-vision axis at all.
  *
- * It happens that no theme the preview can wear does that. `Basil` and
- * `Seafoam` do, and both are blocked at the gate before they get near it. If a
- * later edit adds a brand that passes and then fails here, this test is not
- * wrong — the brand is a poor choice of demo, and the honest fixes are to swap
- * it or to say on the page that a simulated view is a finding, not a defect.
  */
 describe("and it holds under every colour-vision simulation", () => {
   for (const brand of WEARABLE) {
     for (const mode of MODES) {
       for (const vision of VISION_KINDS) {
         it(`${brand.name} · ${mode} · ${vision}`, () => {
-          const s = surfaceFor(brand.ramp, mode, vision);
+          const s = surfaceFor(brand.surfaces[mode], vision);
 
           expect(at(s.ink, s.ground), "ink on ground").toBeGreaterThanOrEqual(TEXT_FLOOR);
           expect(at(s.muted, s.ground), "muted on ground").toBeGreaterThanOrEqual(TEXT_FLOOR);

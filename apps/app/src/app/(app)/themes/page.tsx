@@ -3,6 +3,7 @@ import { themeHref } from "@zoblocks/theme";
 import { requireMember } from "@/lib/auth";
 import { scoped } from "@/db/scope";
 import { can } from "@/lib/roles";
+import { consolePublicOrigin, absoluteStylesheetUrl } from "@/lib/stylesheet-url";
 import {
   CopyButton,
   DataTable,
@@ -41,7 +42,7 @@ export default async function ThemesPage({
 }) {
   const member = await requireMember();
   const data = scoped(member.orgId);
-  const org = await data.organisation.get();
+  const [org, origin] = await Promise.all([data.organisation.get(), consolePublicOrigin()]);
   const canWrite = can(member.role, "theme.write");
 
   const query = tableQuery(await searchParams, { sort: "updated", dir: "desc" });
@@ -190,12 +191,17 @@ export default async function ThemesPage({
         // Only a published theme has a URL to copy. An unpublished one has
         // nothing to link, and a disabled button would be a promise of a value
         // that does not exist yet.
-        theme.liveVersion === null ? (
-          <span className="text-[0.75rem] text-graphite-soft">not published</span>
+        theme.liveVersion === null || !org ? (
+          <span className="text-[0.75rem] text-graphite-soft">
+            {theme.liveVersion === null ? "not published" : "URL unavailable"}
+          </span>
         ) : (
           <CopyButton
             variant="ghost"
-            value={themeHref(org?.slug ?? "org", theme.slug, theme.liveVersion)}
+            value={absoluteStylesheetUrl(
+              origin,
+              themeHref(org.slug, theme.slug, theme.liveVersion),
+            )}
           >
             Copy CSS URL
           </CopyButton>

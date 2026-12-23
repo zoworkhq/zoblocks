@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { requireMember } from "@/lib/auth";
 import { scoped } from "@/db/scope";
 import { baseTokens } from "@/lib/base-tokens";
+import { consolePublicOrigin, absoluteStylesheetUrl } from "@/lib/stylesheet-url";
 import { RAMP_STEPS, themeHref, validateTheme, withTierDefaults } from "@zoblocks/theme";
 import { whyNot } from "@/lib/roles";
 import { publishThemeAction } from "@/lib/actions";
@@ -50,9 +51,13 @@ export default async function ThemePage({ params }: { params: Promise<{ slug: st
     new Date().toISOString(),
   );
   const ramp = theme.tokens.ref?.brand ?? {};
-  const href = theme.liveVersion
-    ? themeHref(org?.slug ?? "org", theme.slug, theme.liveVersion)
-    : undefined;
+  const href =
+    org && theme.liveVersion !== null
+      ? absoluteStylesheetUrl(
+          await consolePublicOrigin(),
+          themeHref(org.slug, theme.slug, theme.liveVersion),
+        )
+      : undefined;
 
   /*
    * Two reasons Publish can be blocked, and the accessibility one wins.

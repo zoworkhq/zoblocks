@@ -246,6 +246,9 @@ importers:
       '@zoblocks/copilot-react':
         specifier: workspace:*
         version: link:../../packages/copilot-react
+      '@zoblocks/host-react':
+        specifier: workspace:*
+        version: link:../../packages/host-react
       '@zoblocks/react':
         specifier: workspace:*
         version: link:../../packages/react
