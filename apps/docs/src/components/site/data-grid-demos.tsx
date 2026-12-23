@@ -216,7 +216,15 @@ const SEARCHABLE_FIELD_VALUES: Record<SearchableFieldKey, (row: CaseloadRow) => 
     provider: (row) => [row.clinician],
   };
 
-const DEFAULT_SEARCH_SCOPE: readonly SearchableFieldKey[] = ["client", "provider"];
+const SEARCH_COLUMN_KEYS: Record<SearchableFieldKey, string> = {
+  client: "name",
+  provider: "clinician",
+};
+
+const SEARCHABLE_FIELD_KEYS_BY_COLUMN: Record<string, SearchableFieldKey> = {
+  name: "client",
+  clinician: "provider",
+};
 
 /** The props every example shares; each overrides only what it is about. */
 const BASE = {
@@ -1192,15 +1200,16 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
     scope: searchScope
       ? {
-          fields: searchScope.fields,
-          selected: searchScope.selected,
+          selected: searchScope.selected.map((key) => SEARCH_COLUMN_KEYS[key]),
           zeroSelectedBehavior: searchScope.zeroSelectedBehavior,
-          defaultSelected: searchScope.defaultSelected,
+          defaultSelected: searchScope.defaultSelected?.map((key) => SEARCH_COLUMN_KEYS[key]),
           rerunOnSelectionChange: searchScope.rerunOnSelectionChange,
           description: searchScope.description,
 
           onSelectionChange: (selected) => {
-            const selectedKeys = DEFAULT_SEARCH_SCOPE.filter((key) => selected.includes(key));
+            const selectedKeys = selected
+              .map((key) => SEARCHABLE_FIELD_KEYS_BY_COLUMN[key])
+              .filter((key): key is SearchableFieldKey => key !== undefined);
 
             searchScope.onSelectionChange(selectedKeys);
           },
@@ -1215,9 +1224,9 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
       if (signal.aborted) return {};
 
-      const permittedFields = searchScope
-        ? DEFAULT_SEARCH_SCOPE.filter((key) => fields.includes(key))
-        : DEFAULT_SEARCH_SCOPE;
+      const permittedFields = fields
+        .map((key) => SEARCHABLE_FIELD_KEYS_BY_COLUMN[key])
+        .filter((key): key is SearchableFieldKey => key !== undefined);
 
       await searchScope?.onSearch?.(query, permittedFields);
 

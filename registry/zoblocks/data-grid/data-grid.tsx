@@ -176,7 +176,16 @@ export type DataGridGroup = {
 };
 
 export type DataGridColumnPinning = Readonly<Record<string, "left" | "right">>;
+
+export interface DataGridColumnSearch {
+  label: string;
+  shortLabel?: string;
+  disabled?: boolean;
+}
+
 export interface DataGridColumn<Row> extends GridColumnSpec<Row> {
+  /** Optional metadata that makes this column searchable. */
+  search?: DataGridColumnSearch;
   /**
    * How the value is drawn. Returns nodes; there is no path here that takes a
    * string of markup, which makes raw HTML in a cell a type error rather than
@@ -235,20 +244,9 @@ export interface DataGridSavedView {
   summary?: DataGridSavedViewSummary;
 }
 
-/** A field or field group that the host makes available for searching. */
-export interface DataGridSearchField {
-  key: string;
-  label: string;
-
-  /** Compact label displayed in the search scope trigger. */
-  shortLabel?: string;
-
-  disabled?: boolean;
-}
-
 /** Host-controlled search field selection and permissions. */
 export interface DataGridSearchScopeConfig {
-  fields: readonly DataGridSearchField[];
+  /** Keys of the currently selected searchable columns. */
   selected: readonly string[];
 
   /** Behavior when no eligible fields are explicitly selected. */
@@ -279,6 +277,9 @@ export interface DataGridSearchRequest {
 export interface DataGridSearchResult {
   /** Total matching records, when known by the host. */
   total?: number;
+
+  /** Records matching the active filters before search, when known. */
+  filteredTotal?: number;
 }
 
 /** Configuration for the built-in search control. */
@@ -799,20 +800,28 @@ function collectFootnotes<Row>(
 }
 
 /**
- * Resolve the permitted fields for a search without introducing any
- * application-specific field names into the grid.
+ * Resolve permitted search fields from column metadata and host scope settings.
  */
-function getEffectiveSearchScope(scope?: DataGridSearchScopeConfig): {
+function getEffectiveSearchScope(
+  columns: readonly { key: string; search?: DataGridColumnSearch }[],
+  scope?: DataGridSearchScopeConfig,
+): {
   fields: readonly string[];
   blocked: boolean;
 } {
-  if (!scope) {
-    return { fields: [], blocked: false };
-  }
-
   const eligibleKeys = new Set(
-    scope.fields.filter((field) => !field.disabled).map((field) => field.key),
+    columns
+      .filter((column) => column.search && !column.search.disabled)
+      .map((column) => column.key),
   );
+
+  // Without explicit scope configuration, search all eligible columns.
+  if (!scope) {
+    return {
+      fields: [...eligibleKeys],
+      blocked: eligibleKeys.size === 0,
+    };
+  }
 
   const selected = [...new Set(scope.selected)].filter((key) => eligibleKeys.has(key));
 
@@ -1636,6 +1645,7 @@ export function DataGrid<Row>({
   const [searchPending, setSearchPending] = React.useState(false);
   const [searchError, setSearchError] = React.useState<string | null>(null);
   const [searchResultCount, setSearchResultCount] = React.useState<number | null>(null);
+  const [searchFilteredTotal, setSearchFilteredTotal] = React.useState<number | null>(null);
   const [searchHasSuccessfulResult, setSearchHasSuccessfulResult] = React.useState(false);
   const [searchRetryCount, setSearchRetryCount] = React.useState(0);
   const [searchScopeAnnouncement, setSearchScopeAnnouncement] = React.useState("");
@@ -1668,32 +1678,62 @@ export function DataGrid<Row>({
   const wasSearchOpenRef = React.useRef(false);
   const shouldRestoreSearchFocusRef = React.useRef(true);
 
-  const searchEnabled = search !== undefined;
   const searchScope = search?.scope;
-  const effectiveSearchScope = getEffectiveSearchScope(searchScope);
+
+  // Searchable fields are declared on individual column definitions.
+  const searchableColumns = columns.filter((column) => column.search !== undefined);
+
+  const selectableSearchFields = searchableColumns.flatMap((column) => {
+    const searchConfig = column.search;
+
+    if (!searchConfig) return [];
+
+    return [
+      {
+        key: column.key,
+        label: searchConfig.label,
+        shortLabel: searchConfig.shortLabel,
+        disabled: searchConfig.disabled,
+      },
+    ];
+  });
+
+  // Search requires both an execution configuration and at least one
+  // enabled searchable column.
+  const searchEnabled =
+    search !== undefined && selectableSearchFields.some((field) => !field.disabled);
+
+  const effectiveSearchScope = getEffectiveSearchScope(columns, searchScope);
 
   const searchAuthorizationKey = JSON.stringify({
-    scoped: searchScope !== undefined,
-    fields:
-      searchScope?.fields
-        .filter((field) => !field.disabled)
-        .map((field) => field.key)
-        .sort() ?? [],
+    fields: selectableSearchFields
+      .map((field) => ({ key: field.key, disabled: field.disabled === true }))
+      .sort((a, b) => a.key.localeCompare(b.key)),
     zeroSelectedBehavior: searchScope?.zeroSelectedBehavior,
     blocked: effectiveSearchScope.blocked,
   });
 
-  const searchEffectScopeKey = searchScope?.rerunOnSelectionChange
-    ? JSON.stringify(effectiveSearchScope)
-    : "";
+  const hasExplicitSearchSelection =
+    searchScope?.selected.some((key) =>
+      selectableSearchFields.some((field) => field.key === key && !field.disabled),
+    ) ?? false;
+
+  const usesDefaultSearchScope =
+    searchScope?.zeroSelectedBehavior === "default" && !hasExplicitSearchSelection;
+
+  const searchEffectScopeKey =
+    searchScope?.rerunOnSelectionChange || usesDefaultSearchScope
+      ? JSON.stringify(effectiveSearchScope)
+      : "";
 
   const searchDebounceMs = Math.max(0, search?.debounceMs ?? 300);
 
   const previousSearchAuthorizationRef = React.useRef(searchAuthorizationKey);
+  const searchAuthorizationChangedRef = React.useRef(false);
 
-  const selectableSearchFields = searchScope?.fields ?? [];
-
-  const showSearchSettings = selectableSearchFields.filter((field) => !field.disabled).length > 1;
+  const showSearchSettings =
+    searchScope !== undefined &&
+    selectableSearchFields.filter((field) => !field.disabled).length > 1;
 
   const effectiveSelectedSearchFields = selectableSearchFields.filter(
     (field) => !field.disabled && effectiveSearchScope.fields.includes(field.key),
@@ -2006,6 +2046,7 @@ export function DataGrid<Row>({
       setSearchPending(false);
       setSearchError(null);
       setSearchResultCount(null);
+      setSearchFilteredTotal(null);
       setSearchHasSuccessfulResult(false);
       setSearchScopeAnnouncement("");
 
@@ -2030,6 +2071,7 @@ export function DataGrid<Row>({
     setSearchPending(false);
     setSearchError(null);
     setSearchResultCount(null);
+    setSearchFilteredTotal(null);
     setSearchHasSuccessfulResult(false);
     setSearchScopeAnnouncement("");
 
@@ -2043,12 +2085,13 @@ export function DataGrid<Row>({
     }
 
     previousSearchAuthorizationRef.current = searchAuthorizationKey;
-
+    searchAuthorizationChangedRef.current = true;
     searchAbortRef.current?.abort();
 
-    setSearchPending(searchEnabled && searchQuery.trim().length > 0);
+    setSearchPending(false);
     setSearchError(null);
     setSearchResultCount(null);
+    setSearchFilteredTotal(null);
     setSearchHasSuccessfulResult(false);
 
     searchConfigRef.current?.onClear();
@@ -2064,20 +2107,23 @@ export function DataGrid<Row>({
   // Execute only the latest permitted search.
   React.useEffect(() => {
     const config = searchConfigRef.current;
+    const authorizationChanged = searchAuthorizationChangedRef.current;
+
+    searchAuthorizationChangedRef.current = false;
 
     searchAbortRef.current?.abort();
 
-    setSearchError(null);
-
     const query = searchQuery.trim();
+
+    setSearchPending(authorizationChanged && searchEnabled && query.length > 0);
+    setSearchError(null);
 
     if (!searchEnabled || !config || !query) {
       setSearchPending(false);
       setSearchResultCount(null);
+      setSearchFilteredTotal(null);
       return;
     }
-
-    setSearchPending(true);
 
     const controller = new AbortController();
 
@@ -2090,13 +2136,15 @@ export function DataGrid<Row>({
 
       if (!currentConfig) return;
 
-      const scope = getEffectiveSearchScope(currentConfig.scope);
+      const scope = getEffectiveSearchScope(columns, currentConfig.scope);
 
       if (scope.blocked) {
         setSearchError("No permitted search fields are available.");
         setSearchPending(false);
         return;
       }
+
+      setSearchPending(true);
 
       try {
         const result = await currentConfig.onSearch({
@@ -2108,6 +2156,7 @@ export function DataGrid<Row>({
         if (controller.signal.aborted) return;
 
         setSearchResultCount(result.total ?? null);
+        setSearchFilteredTotal(result.filteredTotal ?? null);
         setSearchHasSuccessfulResult(true);
         setSearchError(null);
       } catch {
@@ -2130,6 +2179,7 @@ export function DataGrid<Row>({
       }
     };
   }, [
+    columns,
     searchEnabled,
     searchQuery,
     searchDebounceMs,
@@ -2138,7 +2188,7 @@ export function DataGrid<Row>({
     searchRetryCount,
   ]);
 
-  // Focus the search input on keyboard-triggered expansion.
+  // Focus the search input whenever Search opens, regardless of activation method.
   React.useEffect(() => {
     if (searchOpen) {
       if (shouldFocusSearchOnOpenRef.current) {
@@ -2157,47 +2207,25 @@ export function DataGrid<Row>({
     wasSearchOpenRef.current = searchOpen;
   }, [searchOpen]);
 
-  // Dismiss search settings when clicking outside the settings controls.
-  React.useEffect(() => {
-    if (!searchOpen || !searchSettingsOpen) return;
+  const handleSearchQueryChange = React.useCallback(
+    (query: string) => {
+      if (query === searchQuery) return;
 
-    const handleOutsidePointer = (event: PointerEvent) => {
-      const target = event.target;
+      searchAbortRef.current?.abort();
 
-      if (!(target instanceof Node)) return;
+      setSearchQuery(query);
+      setSearchPending(query.trim().length > 0);
+      setSearchError(null);
 
-      const settingsPopover = searchContainerRef.current?.querySelector(
-        ".zb-grid__search-settings",
-      );
-
-      if (settingsPopover?.contains(target)) return;
-      if (searchSettingsTriggerRef.current?.contains(target)) return;
-
-      setSearchSettingsOpen(false);
-    };
-
-    document.addEventListener("pointerdown", handleOutsidePointer);
-
-    return () => {
-      document.removeEventListener("pointerdown", handleOutsidePointer);
-    };
-  }, [searchOpen, searchSettingsOpen]);
-
-  const handleSearchQueryChange = (query: string) => {
-    if (query === searchQuery) return;
-
-    searchAbortRef.current?.abort();
-
-    setSearchQuery(query);
-    setSearchPending(query.trim().length > 0);
-    setSearchError(null);
-
-    if (!query.trim()) {
-      setSearchResultCount(null);
-      setSearchHasSuccessfulResult(false);
-      searchConfigRef.current?.onClear();
-    }
-  };
+      if (!query.trim()) {
+        setSearchResultCount(null);
+        setSearchFilteredTotal(null);
+        setSearchHasSuccessfulResult(false);
+        searchConfigRef.current?.onClear();
+      }
+    },
+    [searchQuery],
+  );
 
   const handleClearSearch = () => {
     handleSearchQueryChange("");
@@ -2211,6 +2239,61 @@ export function DataGrid<Row>({
     shouldRestoreSearchFocusRef.current = true;
     setSearchOpen(false);
   };
+
+  // Close an empty search when clicking outside.
+  // Keep a non-empty search open so its query and results remain available.
+  // Close the popover first. A later outside click closes search.
+  React.useEffect(() => {
+    if (!searchOpen) return;
+
+    const handleOutsidePointer = (event: PointerEvent) => {
+      const target = event.target;
+
+      if (!(target instanceof Node)) return;
+
+      // Ignore clicks inside the popover or on its trigger.
+      if (
+        searchSettingsPopoverRef.current?.contains(target) ||
+        searchSettingsTriggerRef.current?.contains(target)
+      ) {
+        return;
+      }
+
+      if (searchSettingsOpen) {
+        setSearchSettingsOpen(false);
+
+        // Restore focus after the outside click's default focus behavior.
+        window.requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+        });
+
+        return;
+      }
+
+      if (collapseTriggerRef.current?.contains(target)) return;
+
+      if (target instanceof Element && target.closest("[data-grid-search-clear]")) {
+        return;
+      }
+
+      // Keep search open for clicks inside the bar.
+      if (searchContainerRef.current?.contains(target)) return;
+
+      // Keep a non-empty search open when clicking outside.
+      if (searchQuery.trim().length > 0) return;
+
+      // Close search without moving focus away from the clicked element.
+      shouldRestoreSearchFocusRef.current = false;
+      handleSearchQueryChange("");
+      setSearchOpen(false);
+    };
+
+    document.addEventListener("pointerdown", handleOutsidePointer);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsidePointer);
+    };
+  }, [searchOpen, searchQuery, searchSettingsOpen, handleSearchQueryChange]);
 
   const handleRetrySearch = () => {
     if (!searchQuery.trim()) return;
@@ -2228,13 +2311,15 @@ export function DataGrid<Row>({
     if (!scope) return;
 
     const eligibleKeys = new Set(
-      scope.fields.filter((field) => !field.disabled).map((field) => field.key),
+      searchableColumns
+        .filter((column) => column.search && !column.search.disabled)
+        .map((column) => column.key),
     );
 
     if (!eligibleKeys.has(key)) return;
 
     const nextSelected = new Set(
-      scope.selected.filter((selectedKey) => eligibleKeys.has(selectedKey)),
+      effectiveSearchScope.fields.filter((selectedKey) => eligibleKeys.has(selectedKey)),
     );
 
     if (checked) {
@@ -2271,7 +2356,7 @@ export function DataGrid<Row>({
       return;
     }
 
-    setSearchOpen(false);
+    handleCloseSearch();
   };
 
   const handleSortMenuKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -2955,10 +3040,19 @@ export function DataGrid<Row>({
       <p className="zb-grid__search-status-title">No Matching Records</p>
 
       <p className="zb-grid__search-status-description">
-        Try a different search term or broaden your search.
+        No {coverage.noun ?? "records"} match “{searchQuery.trim()}”.
+        {searchFilteredTotal !== null && searchFilteredTotal > 0
+          ? ` Records matching your filters before search: ${searchFilteredTotal}.`
+          : ""}{" "}
+        Try another spelling or clear the search.
       </p>
 
-      <button type="button" className="zb-grid__search-status-action" onClick={handleClearSearch}>
+      <button
+        type="button"
+        className="zb-grid__search-status-action"
+        data-grid-search-clear
+        onClick={handleClearSearch}
+      >
         Clear Search
       </button>
     </div>
@@ -4395,15 +4489,17 @@ export function DataGrid<Row>({
                             </button>
                           ) : null}
 
-                          <button
-                            type="button"
-                            className="zb-grid__search-clear"
-                            aria-label="Close Search"
-                            data-grid-tooltip="Close Search"
-                            onClick={handleCloseSearch}
-                          >
-                            <X size={14} aria-hidden="true" />
-                          </button>
+                          {searchQuery.length > 0 ? (
+                            <button
+                              type="button"
+                              className="zb-grid__search-clear"
+                              aria-label="Clear Search"
+                              data-grid-tooltip="Clear Search"
+                              onClick={handleClearSearch}
+                            >
+                              <X size={14} aria-hidden="true" />
+                            </button>
+                          ) : null}
                         </div>
 
                         {searchSettingsOpen && showSearchSettings && searchScope ? (
@@ -4420,7 +4516,7 @@ export function DataGrid<Row>({
                                   <label key={field.key} className="zb-grid__search-scope-option">
                                     <input
                                       type="checkbox"
-                                      checked={searchScope.selected.includes(field.key)}
+                                      checked={effectiveSearchScope.fields.includes(field.key)}
                                       disabled={field.disabled}
                                       onChange={(event) =>
                                         handleSearchScopeToggle(field.key, event.target.checked)
@@ -4454,16 +4550,11 @@ export function DataGrid<Row>({
                         data-grid-tooltip-shortcut="Ctrl/⌘+F"
                         data-grid-tooltip="Search"
                         onClick={(event) => {
-                          const keyboardActivation = event.detail === 0;
-
-                          shouldFocusSearchOnOpenRef.current = keyboardActivation;
-
-                          // Pointer-triggered expansion intentionally leaves the input unfocused.
+                          shouldFocusSearchOnOpenRef.current = true;
                           // Do not treat the removed Search trigger as lost responsive toolbar focus.
-                          if (!keyboardActivation) {
+                          if (event.detail !== 0) {
                             lastToolbarFocusRef.current = null;
                           }
-
                           setSearchOpen(true);
                         }}
                       >
