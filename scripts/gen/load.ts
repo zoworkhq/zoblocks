@@ -8,7 +8,8 @@
  */
 
 import { existsSync } from "node:fs";
-import { readFile, readdir } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
+import { readNormalizedText } from "./write";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { componentMetaSchema, type ComponentMeta, type Example } from "@zoblocks/component-meta";
@@ -186,7 +187,7 @@ export async function loadComponents(): Promise<LoadedComponent[]> {
       meta: parsed.data,
       dir,
       sourceFile,
-      sourcePath: path.relative(ROOT, sourceFile),
+      sourcePath: rel(sourceFile),
       // One and the same for a registry component: the file is the API.
       propsFile: sourceFile,
       extraPropsFiles,
@@ -305,7 +306,7 @@ export async function loadComponents(): Promise<LoadedComponent[]> {
   const fixtureExports = new Set<string>();
   const fixturesBarrel = path.join(ROOT, "packages/fixtures/src/index.ts");
   if (existsSync(fixturesBarrel)) {
-    const source = await readFile(fixturesBarrel, "utf8");
+    const source = await readNormalizedText(fixturesBarrel);
     for (const match of source.matchAll(/^export const (\w+)/gm)) {
       if (match[1]) fixtureExports.add(match[1]);
     }
@@ -482,7 +483,7 @@ async function resolveExamples(loaded: LoadedComponent[]): Promise<string[]> {
         continue;
       }
 
-      const code = hasFile ? (await readFile(file, "utf8")).trimEnd() : (example.code as string);
+      const code = hasFile ? (await readNormalizedText(file)).trimEnd() : (example.code as string);
       if (hasFile) files.set(example.id, file);
       component.examples.push({ ...example, code });
     }

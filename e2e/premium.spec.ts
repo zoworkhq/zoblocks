@@ -167,7 +167,7 @@ test.describe("the Premium page @a11y", () => {
    * A failing theme cannot publish, and cannot repaint anything either.
    *
    * `Seafoam` is a soft teal, the kind of colour a customer picks and assumes
-   * is safe; it fails two of the three pairs. Nothing about that was arranged
+   * is safe; it fails all three pairs. Nothing about that was arranged
    * — it comes out of the real generator — so this also fails honestly if the
    * generator ever changes enough to let it through, which is worth being told
    * about.
@@ -180,7 +180,8 @@ test.describe("the Premium page @a11y", () => {
 
     // The gate says so, and says how many.
     await expect(page.locator(".pbentoVerdict")).toContainText(/refused/i);
-    await expect(page.locator(".pbentoChecks > li[data-ok]")).toHaveCount(1);
+    await expect(page.locator(".pbentoChecks > li")).toHaveCount(3);
+    await expect(page.locator(".pbentoChecks > li[data-ok]")).toHaveCount(0);
 
     /*
      * And the application is still wearing the last theme that got through,

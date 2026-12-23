@@ -58,6 +58,52 @@ describe("generateRamp", () => {
     }
   });
 
+  it.each([
+    ["blue", "#1d63c9"],
+    ["green", "#166534"],
+    ["red", "#b91c1c"],
+    ["yellow", "#b59b16"],
+    ["purple", "#7137a8"],
+    ["orange", "#c45a16"],
+    ["teal", "#087e78"],
+  ])("preserves the hue of %s", (_name, seed) => {
+    const ramp = generateRamp(seed)!;
+    const seedHue = rgbToHsl(parseHex(seed)!).h;
+
+    for (const step of RAMP_STEPS) {
+      // Hue becomes unreliable near pure white and pure black.
+      if (step === 50 || step === 950) continue;
+
+      const hue = rgbToHsl(parseHex(ramp[step])!).h;
+      const difference = Math.abs(hue - seedHue);
+      const circularDifference = Math.min(difference, 360 - difference);
+
+      expect(circularDifference, `step ${step}`).toBeLessThan(6);
+    }
+  });
+
+  it.each([
+    ["navy", "#0a1f44"],
+    ["blue-grey", "#42597f"],
+    ["pale blue", "#a0d8ef"],
+    ["green", "#166534"],
+    ["red", "#b91c1c"],
+    ["yellow", "#b59b16"],
+    ["purple", "#7137a8"],
+    ["orange", "#c45a16"],
+    ["teal", "#087e78"],
+  ])("keeps shades in the correct order for %s", (_name, seed) => {
+    const ramp = generateRamp(seed)!;
+    const lightness = RAMP_STEPS.map((step) => rgbToHsl(parseHex(ramp[step])!).l);
+
+    for (let i = 1; i < lightness.length; i++) {
+      expect(
+        lightness[i]!,
+        `step ${RAMP_STEPS[i]} should be darker than step ${RAMP_STEPS[i - 1]}`,
+      ).toBeLessThan(lightness[i - 1]!);
+    }
+  });
+
   it("handles a grey seed, which has no hue to hold", () => {
     const ramp = generateRamp("#808080");
     expect(ramp).toBeDefined();
@@ -67,6 +113,23 @@ describe("generateRamp", () => {
   it("refuses a value that is not a colour", () => {
     expect(generateRamp("not-a-colour")).toBeUndefined();
     expect(generateRamp("#12345678")).toBeUndefined();
+  });
+
+  it.each([
+    ["black", "#000000"],
+    ["white", "#ffffff"],
+  ])("keeps the shade order for extreme colour %s", (_name, seed) => {
+    const ramp = generateRamp(seed)!;
+    const lightness = RAMP_STEPS.map((step) => rgbToHsl(parseHex(ramp[step])!).l);
+
+    for (let i = 1; i < lightness.length; i++) {
+      expect(
+        lightness[i]!,
+        `step ${RAMP_STEPS[i]} should not be lighter than step ${RAMP_STEPS[i - 1]}`,
+      ).toBeLessThanOrEqual(lightness[i - 1]!);
+    }
+
+    expect(ramp[600]).toBe(seed);
   });
 });
 

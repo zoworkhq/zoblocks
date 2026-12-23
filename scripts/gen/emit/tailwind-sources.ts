@@ -41,7 +41,7 @@ export async function emitTailwindSources(
   const content = `${banner("/*")}
 
 /* Component roots scanned for Tailwind utilities.
-   ${roots.map((r) => path.relative(ROOT, r)).join("\n   ")} */
+   ${roots.map((r) => path.relative(ROOT, r).split(path.sep).join("/")).join("\n   ")} */
 
 ${directives.join("\n")}
 `;

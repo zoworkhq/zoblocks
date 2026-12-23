@@ -16,7 +16,7 @@
  * See content/decisions/0012-token-surface-is-a-contract.md.
  */
 
-import { z } from "zod";
+import * as z from "zod";
 import { BRAND_ASSET_ROLES, type BrandAssetRole } from "./assets";
 import { REPLACEABLE_SLOTS } from "./icons";
 import { CLINICAL_SEMANTIC, NOT_BRIDGEABLE } from "@zoblocks/tokens/surface";
@@ -348,7 +348,7 @@ export const themeDocumentSchema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["status"],
-        message: `cannot publish with ${theme.validation.contrastPairs.failed} failing contrast pair(s).`,
+        message: `cannot publish with ${theme.validation.contrastPairs.failed} validation problem(s).`,
       });
     }
     if (theme.audit.publishedAt && !theme.audit.publishedBy) {

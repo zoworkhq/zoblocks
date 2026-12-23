@@ -42,6 +42,57 @@ describe('as="tabs"', () => {
     expect(panel).toHaveAttribute("aria-labelledby", tab.id);
   });
 
+  it("supports an externally managed shared panel", () => {
+    render(
+      <>
+        <Tabs.Root as="tabs" defaultValue="summary">
+          <Tabs.List aria-label="Chart sections">
+            <Tabs.Trigger value="summary" aria-controls="shared-panel">
+              Summary
+            </Tabs.Trigger>
+            <Tabs.Trigger value="labs" aria-controls="shared-panel">
+              Labs
+            </Tabs.Trigger>
+          </Tabs.List>
+        </Tabs.Root>
+
+        <div id="shared-panel" role="tabpanel" aria-label="Summary">
+          Shared content
+        </div>
+      </>,
+    );
+
+    const panel = screen.getByRole("tabpanel");
+
+    expect(screen.getByRole("tab", { name: "Summary" })).toHaveAttribute("aria-controls", panel.id);
+
+    expect(screen.getByRole("tab", { name: "Labs" })).toHaveAttribute("aria-controls", panel.id);
+  });
+
+  it("prioritizes a registered panel over an external panel ID", () => {
+    render(
+      <Tabs.Root as="tabs" defaultValue="summary">
+        <Tabs.List aria-label="Chart sections">
+          <Tabs.Trigger value="summary" aria-controls="external-panel">
+            Summary
+          </Tabs.Trigger>
+        </Tabs.List>
+
+        <Tabs.Panel value="summary">Summary content</Tabs.Panel>
+      </Tabs.Root>,
+    );
+
+    const tab = screen.getByRole("tab", {
+      name: "Summary",
+    });
+
+    const panel = screen.getByRole("tabpanel");
+
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(tab).not.toHaveAttribute("aria-controls", "external-panel");
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+  });
+
   it("exposes only the selected panel", () => {
     render(<Tabs as="tabs" aria-label="Chart" defaultValue="summary" items={items} />);
     expect(screen.getAllByRole("tabpanel")).toHaveLength(1);

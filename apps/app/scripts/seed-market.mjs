@@ -691,7 +691,7 @@ const ROADMAP = [
     kind: "fixtures",
     title: "Adversarial accessibility fixtures",
     blurb:
-      "Palettes that pass in isolation and fail in place — an ordinary brand teal whose derived accent puts white at 2.98:1. A test suite nobody else has to discover.",
+      "Palettes that pass in isolation and fail in place — an ordinary brand blue whose derived accent puts white at 3.96:1. A test suite nobody else has to discover.",
     priceMinor: 20000,
   },
 

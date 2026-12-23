@@ -13,13 +13,12 @@
  * See content/decisions/0002-dual-channel-distribution.md.
  */
 
-import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { ITEM_SCHEMA_URL, REGISTRY_SCHEMA_URL } from "@zoblocks/cli";
 import { HOMEPAGE, REGISTRY_NAME, ROOT, SUPPORT_ITEM_NAMES, paths } from "../config";
 import type { LoadedComponent } from "../load";
-import type { Emitter } from "../write";
+import { readNormalizedText, type Emitter } from "../write";
 
 /**
  * Registry items that are not components: shared modules and stylesheets. They
@@ -753,7 +752,7 @@ export async function emitRegistry(
         continue;
       }
 
-      const content = await readFile(absolute, "utf8");
+      const content = await readNormalizedText(absolute);
       if (!content.trim()) {
         problems.push(`${item.name}: file is empty — ${file.path}`);
         continue;

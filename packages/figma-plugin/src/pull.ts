@@ -179,11 +179,10 @@ export function applyOrder(variables: PlannedVariable[]): PlannedVariable[] {
  *
  * **Which step that is comes from the data, not from a constant here.** The
  * semantic tier defines `accent` as `{ref.brand.700}`, and the first version of
- * this measured the anchor itself. For `#0f766e` it reported 5.47:1 where the
- * app reported 2.98:1 — because `generateRamp` pins the seed at 600 and
- * derives the others at fixed lightnesses, so a seed darker than 600's nominal
- * lightness produces a *lighter* 700. Confidently wrong, in the one direction
- * that matters: it said pass where the gate says fail.
+ * this measured the anchor itself. `generateRamp` pins the seed at 600 and
+ * derives the others from it, so 700 is a different colour with a different
+ * ratio: for `#3b82f6` the anchor measures 3.68:1 where the accent measures
+ * 5.22:1. Whichever way the two disagree, the anchor's number is the wrong one.
  *
  * So the step is recovered by finding which ramp entry the theme's current
  * accent equals — the same equality `toVariablePlan` uses to decide an alias.

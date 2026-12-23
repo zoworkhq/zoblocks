@@ -6082,7 +6082,7 @@ export const CATALOG: ComponentDoc[] = [
     "distribution": "registry",
     "summary": "A worklist that states what it is showing out of what, holds arriving results behind a line, and names the model when you sort by one.",
     "tagline": "States its coverage before it shows you the rows.",
-    "description": "A ruled ledger with role=\"grid\": coverage above the data rather than under it, a total that may honestly be unknown, absence said in words rather than an em dash, numbered footnotes naming the model behind a derived column, and results that arrive without anything moving under your hand.",
+    "description": "A clinical worklist with explicit coverage, named absence, derived-value provenance, held arrivals and optional built-in toolbar controls.",
     "rationale": "Every grid renders the six rows on screen and says nothing about the other 306. That is a claim the component makes and cannot support: the filter was set at 07:00 by somebody who has stopped seeing it, and the reader at 15:00 believes this is the whole team. So coverage is required, absence is said in words rather than an em dash, a derived column names the model it ranks by, and results that land are held rather than merged.",
     "categories": [
       "Clinical",
@@ -6126,7 +6126,20 @@ export const CATALOG: ComponentDoc[] = [
       "Pinned identity, scrolled sideways",
       "Loading more, and the end of what is known",
       "Framed by the host, not by itself",
-      "The predicate matched nobody"
+      "Toolbar, criteria and filter panel",
+      "The predicate matched nobody",
+      "Saved views, including modified and overflowed views",
+      "Custom saved view management actions",
+      "Save changes and alternative save actions",
+      "Search pending, results, empty and error states",
+      "Search scope selection",
+      "View settings and density selection",
+      "Manage visible and hidden columns",
+      "Expanded and collapsed toolbar",
+      "Visible and hidden criteria",
+      "Full-screen presentation",
+      "Responsive toolbar and overflow actions",
+      "Keyboard shortcuts and styled tooltips"
     ],
     "props": [
       {
@@ -6156,7 +6169,7 @@ export const CATALOG: ComponentDoc[] = [
       {
         "name": "rows",
         "type": "readonly Row[]",
-        "description": "The rows on screen. The grid never fetches, filters or merges — this is exactly what it draws.",
+        "description": "The rows supplied by the host. The host owns data retrieval, predicate evaluation, search results and admitting held arrivals. The grid may request those operations through callbacks and apply its existing local presentation behavior.",
         "required": true
       },
       {
@@ -6169,6 +6182,12 @@ export const CATALOG: ComponentDoc[] = [
         "name": "arrivalsAt",
         "type": "string",
         "description": "When the arrivals landed, for the held line.",
+        "required": false
+      },
+      {
+        "name": "bodyStatus",
+        "type": "React.ReactNode",
+        "description": "Optional status row inside the table body, displayed alongside existing rows. Useful when a refresh fails but the previous results are retained.",
         "required": false
       },
       {
@@ -6187,6 +6206,31 @@ export const CATALOG: ComponentDoc[] = [
         "name": "className",
         "type": "string",
         "description": "Merged onto the outer element.",
+        "required": false
+      },
+      {
+        "name": "collapsibleToolbar",
+        "type": "boolean",
+        "description": "Enable the built-in toolbar Collapse/Expand action.",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "columnPinning",
+        "type": "Readonly<Record<string, 'left' | 'right'>>",
+        "description": "Per-column pin placement. Omit to retain legacy pinnedColumns behavior.",
+        "required": false
+      },
+      {
+        "name": "criteria",
+        "type": "React.ReactNode",
+        "description": "The active criteria, as the host phrases them. Shown above the rows; never parsed or applied.",
+        "required": false
+      },
+      {
+        "name": "criteriaVisibility",
+        "type": "DataGridCriteriaVisibilityConfig",
+        "description": "Optional host-controlled criteria visibility action.",
         "required": false
       },
       {
@@ -6217,11 +6261,36 @@ export const CATALOG: ComponentDoc[] = [
         "default": "false"
       },
       {
+        "name": "filter",
+        "type": "DataGridFilterConfig",
+        "description": "Optional host-controlled Filter toolbar action.",
+        "required": false
+      },
+      {
+        "name": "filterPanel",
+        "type": "React.ReactNode",
+        "description": "The host's filter editor, placed below the criteria. Its state and the query it builds stay with the host.",
+        "required": false
+      },
+      {
         "name": "footer",
         "type": "boolean",
         "description": "Draw the foot — the reading line, the sort citation and the footnotes. On by default, for the same reason as the masthead: a grid standing alone has to carry its own provenance, and a derived column with no note beside it is a number with no author. Turning it off does not make an absent cell lie. The absence keeps its word — \"Not recorded\", \"Restricted\" — and only loses the superscript that pointed at the note, because the note is no longer on the page. Turn it off only where the host carries provenance itself.",
         "required": false,
         "default": "true"
+      },
+      {
+        "name": "fullScreen",
+        "type": "boolean",
+        "description": "Enable the built-in expanded viewport mode.",
+        "required": false,
+        "default": "false"
+      },
+      {
+        "name": "group",
+        "type": "DataGridGroup | null",
+        "description": "The currently grouped column and its direction.",
+        "required": false
       },
       {
         "name": "id",
@@ -6268,6 +6337,30 @@ export const CATALOG: ComponentDoc[] = [
         "required": false
       },
       {
+        "name": "onClearSort",
+        "type": "((columnKey: string) => void)",
+        "description": "Clear one committed sort field by column key.",
+        "required": false
+      },
+      {
+        "name": "onColumnPinningChange",
+        "type": "((pinning: DataGridColumnPinning) => void)",
+        "description": "Change per-column pin placement.",
+        "required": false
+      },
+      {
+        "name": "onFilterColumn",
+        "type": "((columnKey: string) => void)",
+        "description": "Open the host's filter UI for one column.",
+        "required": false
+      },
+      {
+        "name": "onGroupChange",
+        "type": "((group: DataGridGroup | null) => void)",
+        "description": "Change or clear the grouped column.",
+        "required": false
+      },
+      {
         "name": "onReachEnd",
         "type": "(() => void)",
         "description": "The reader has reached the end of what is loaded. Fetch the next batch. This replaced a numbered pager, and not for taste: FHIR search returns opaque `link.next` URLs, the spec forbids constructing paging URLs by hand, and `Bundle.total` is optional. \"Page 4 of 7\" is therefore a control that cannot be built against a conformant server — the count is not derivable and the jump target is not addressable. Following `next` until it stops is the shape the protocol has. The grid never fetches. It watches a sentinel below the last row and says when it comes into view; appending to `rows` is the caller's.",
@@ -6299,6 +6392,18 @@ export const CATALOG: ComponentDoc[] = [
         "default": "1"
       },
       {
+        "name": "savedViews",
+        "type": "DataGridSavedViewsConfig",
+        "description": "Saved views rendered by the built-in grid toolbar.",
+        "required": false
+      },
+      {
+        "name": "search",
+        "type": "DataGridSearchConfig",
+        "description": "Optional built-in search control with host-owned search execution.",
+        "required": false
+      },
+      {
         "name": "selectedKeys",
         "type": "readonly string[]",
         "description": "Rows the reader has selected, by `rowKey`. Controlled. Omit it and the grid renders no selection column at all — a checkbox that cannot lead anywhere is a control that teaches a reader to expect a bulk action the product does not have.",
@@ -6311,9 +6416,34 @@ export const CATALOG: ComponentDoc[] = [
         "required": false
       },
       {
+        "name": "sortAction",
+        "type": "DataGridSortActionConfig",
+        "description": "Optional host-controlled Sort toolbar action.",
+        "required": false
+      },
+      {
+        "name": "sortRanks",
+        "type": "readonly GridSort[]",
+        "description": "Ordered, committed sort rules. Used to show multi-sort precedence; the grid continues to own only its existing single-sort behavior.",
+        "required": false,
+        "default": "[]"
+      },
+      {
         "name": "title",
         "type": "React.ReactNode",
         "description": "The masthead line. Falls back to `caption`.",
+        "required": false
+      },
+      {
+        "name": "toolbar",
+        "type": "React.ReactNode",
+        "description": "Optional layout slots above the grid. These are presentation-only: the caller supplies the controls and owns their state and behavior. The grid provides their placement and styling.",
+        "required": false
+      },
+      {
+        "name": "viewSettings",
+        "type": "DataGridViewSettingsConfig",
+        "description": "Optional host-controlled display settings action.",
         "required": false
       }
     ],
@@ -6348,7 +6478,7 @@ export const CATALOG: ComponentDoc[] = [
           {
             "name": "rows",
             "type": "readonly Row[]",
-            "description": "The rows on screen. The grid never fetches, filters or merges — this is exactly what it draws.",
+            "description": "The rows supplied by the host. The host owns data retrieval, predicate evaluation, search results and admitting held arrivals. The grid may request those operations through callbacks and apply its existing local presentation behavior.",
             "required": true
           },
           {
@@ -6361,6 +6491,12 @@ export const CATALOG: ComponentDoc[] = [
             "name": "arrivalsAt",
             "type": "string",
             "description": "When the arrivals landed, for the held line.",
+            "required": false
+          },
+          {
+            "name": "bodyStatus",
+            "type": "React.ReactNode",
+            "description": "Optional status row inside the table body, displayed alongside existing rows. Useful when a refresh fails but the previous results are retained.",
             "required": false
           },
           {
@@ -6379,6 +6515,31 @@ export const CATALOG: ComponentDoc[] = [
             "name": "className",
             "type": "string",
             "description": "Merged onto the outer element.",
+            "required": false
+          },
+          {
+            "name": "collapsibleToolbar",
+            "type": "boolean",
+            "description": "Enable the built-in toolbar Collapse/Expand action.",
+            "required": false,
+            "default": "false"
+          },
+          {
+            "name": "columnPinning",
+            "type": "Readonly<Record<string, 'left' | 'right'>>",
+            "description": "Per-column pin placement. Omit to retain legacy pinnedColumns behavior.",
+            "required": false
+          },
+          {
+            "name": "criteria",
+            "type": "React.ReactNode",
+            "description": "The active criteria, as the host phrases them. Shown above the rows; never parsed or applied.",
+            "required": false
+          },
+          {
+            "name": "criteriaVisibility",
+            "type": "DataGridCriteriaVisibilityConfig",
+            "description": "Optional host-controlled criteria visibility action.",
             "required": false
           },
           {
@@ -6409,11 +6570,36 @@ export const CATALOG: ComponentDoc[] = [
             "default": "false"
           },
           {
+            "name": "filter",
+            "type": "DataGridFilterConfig",
+            "description": "Optional host-controlled Filter toolbar action.",
+            "required": false
+          },
+          {
+            "name": "filterPanel",
+            "type": "React.ReactNode",
+            "description": "The host's filter editor, placed below the criteria. Its state and the query it builds stay with the host.",
+            "required": false
+          },
+          {
             "name": "footer",
             "type": "boolean",
             "description": "Draw the foot — the reading line, the sort citation and the footnotes. On by default, for the same reason as the masthead: a grid standing alone has to carry its own provenance, and a derived column with no note beside it is a number with no author. Turning it off does not make an absent cell lie. The absence keeps its word — \"Not recorded\", \"Restricted\" — and only loses the superscript that pointed at the note, because the note is no longer on the page. Turn it off only where the host carries provenance itself.",
             "required": false,
             "default": "true"
+          },
+          {
+            "name": "fullScreen",
+            "type": "boolean",
+            "description": "Enable the built-in expanded viewport mode.",
+            "required": false,
+            "default": "false"
+          },
+          {
+            "name": "group",
+            "type": "DataGridGroup | null",
+            "description": "The currently grouped column and its direction.",
+            "required": false
           },
           {
             "name": "id",
@@ -6460,6 +6646,30 @@ export const CATALOG: ComponentDoc[] = [
             "required": false
           },
           {
+            "name": "onClearSort",
+            "type": "((columnKey: string) => void)",
+            "description": "Clear one committed sort field by column key.",
+            "required": false
+          },
+          {
+            "name": "onColumnPinningChange",
+            "type": "((pinning: DataGridColumnPinning) => void)",
+            "description": "Change per-column pin placement.",
+            "required": false
+          },
+          {
+            "name": "onFilterColumn",
+            "type": "((columnKey: string) => void)",
+            "description": "Open the host's filter UI for one column.",
+            "required": false
+          },
+          {
+            "name": "onGroupChange",
+            "type": "((group: DataGridGroup | null) => void)",
+            "description": "Change or clear the grouped column.",
+            "required": false
+          },
+          {
             "name": "onReachEnd",
             "type": "(() => void)",
             "description": "The reader has reached the end of what is loaded. Fetch the next batch. This replaced a numbered pager, and not for taste: FHIR search returns opaque `link.next` URLs, the spec forbids constructing paging URLs by hand, and `Bundle.total` is optional. \"Page 4 of 7\" is therefore a control that cannot be built against a conformant server — the count is not derivable and the jump target is not addressable. Following `next` until it stops is the shape the protocol has. The grid never fetches. It watches a sentinel below the last row and says when it comes into view; appending to `rows` is the caller's.",
@@ -6491,6 +6701,18 @@ export const CATALOG: ComponentDoc[] = [
             "default": "1"
           },
           {
+            "name": "savedViews",
+            "type": "DataGridSavedViewsConfig",
+            "description": "Saved views rendered by the built-in grid toolbar.",
+            "required": false
+          },
+          {
+            "name": "search",
+            "type": "DataGridSearchConfig",
+            "description": "Optional built-in search control with host-owned search execution.",
+            "required": false
+          },
+          {
             "name": "selectedKeys",
             "type": "readonly string[]",
             "description": "Rows the reader has selected, by `rowKey`. Controlled. Omit it and the grid renders no selection column at all — a checkbox that cannot lead anywhere is a control that teaches a reader to expect a bulk action the product does not have.",
@@ -6503,22 +6725,56 @@ export const CATALOG: ComponentDoc[] = [
             "required": false
           },
           {
+            "name": "sortAction",
+            "type": "DataGridSortActionConfig",
+            "description": "Optional host-controlled Sort toolbar action.",
+            "required": false
+          },
+          {
+            "name": "sortRanks",
+            "type": "readonly GridSort[]",
+            "description": "Ordered, committed sort rules. Used to show multi-sort precedence; the grid continues to own only its existing single-sort behavior.",
+            "required": false,
+            "default": "[]"
+          },
+          {
             "name": "title",
             "type": "React.ReactNode",
             "description": "The masthead line. Falls back to `caption`.",
+            "required": false
+          },
+          {
+            "name": "toolbar",
+            "type": "React.ReactNode",
+            "description": "Optional layout slots above the grid. These are presentation-only: the caller supplies the controls and owns their state and behavior. The grid provides their placement and styling.",
+            "required": false
+          },
+          {
+            "name": "viewSettings",
+            "type": "DataGridViewSettingsConfig",
+            "description": "Optional host-controlled display settings action.",
             "required": false
           }
         ]
       }
     ],
-    "usage": "import { DataGrid, type DataGridColumn } from \"@/components/zoblocks/data-grid\";\nimport \"@/styles/zoblocks-grid.css\";\n\nconst columns: DataGridColumn<Row>[] = [\n  { key: \"name\", header: \"Patient\", kind: \"text\", value: (r) => r.name },\n  { key: \"mrn\", header: \"MRN\", kind: \"identifier\", value: (r) => r.mrn },\n  {\n    key: \"phq9\",\n    header: \"PHQ-9\",\n    kind: \"measure\",\n    // An absence is a value, not a hole. There is no null to pass here.\n    value: (r) => r.phq9 ?? { absent: \"awaiting\" },\n  },\n  {\n    key: \"risk\",\n    header: \"Disengagement risk\",\n    kind: \"number\",\n    value: (r) => r.risk,\n    derived: {\n      model: \"disengagement\",\n      version: \"v1.8\",\n      validatedOn: \"9,140 outpatient episodes\",\n      population: \"adults, English-language intake only\",\n    },\n  },\n];\n\n<DataGrid\n  caption=\"Clients on this team's caseload with a raised PHQ-9 or a recent risk screen\"\n  title=\"Caseload · PHQ-9 raised or risk screened\"\n  columns={columns}\n  rows={rows}\n  rowKey={(row) => row.mrn}\n  coverage={{\n    shown: rows.length,\n    total: cohortTotal,\n    noun: \"clients on this team's caseload\",\n    predicate: \"PHQ-9 of 10 or more, or a risk screen in the last 14 days.\",\n  }}\n  identify={(row) => ({ primary: row.name, secondary: `MRN ${row.mrn}` })}\n  arrivals={held}\n  onAdmitArrivals={admit}\n/>",
+    "usage": "import { DataGrid, type DataGridColumn } from \"@/components/zoblocks/data-grid\";\nimport \"@/styles/zoblocks-grid.css\";\nimport \"@zoblocks/tabs/styles.css\";\n\nconst columns: DataGridColumn<Row>[] = [\n  { key: \"name\", header: \"Patient\", kind: \"text\", value: (r) => r.name },\n  { key: \"mrn\", header: \"MRN\", kind: \"identifier\", value: (r) => r.mrn },\n  {\n    key: \"phq9\",\n    header: \"PHQ-9\",\n    kind: \"measure\",\n    // An absence is a value, not a hole. There is no null to pass here.\n    value: (r) => r.phq9 ?? { absent: \"awaiting\" },\n  },\n  {\n    key: \"risk\",\n    header: \"Disengagement risk\",\n    kind: \"number\",\n    value: (r) => r.risk,\n    derived: {\n      model: \"disengagement\",\n      version: \"v1.8\",\n      validatedOn: \"9,140 outpatient episodes\",\n      population: \"adults, English-language intake only\",\n    },\n  },\n];\n\n<DataGrid\n  caption=\"Clients on this team's caseload with a raised PHQ-9 or a recent risk screen\"\n  title=\"Caseload · PHQ-9 raised or risk screened\"\n  columns={columns}\n  rows={rows}\n  rowKey={(row) => row.mrn}\n  coverage={{\n    shown: rows.length,\n    total: cohortTotal,\n    noun: \"clients on this team's caseload\",\n    predicate: \"PHQ-9 of 10 or more, or a risk screen in the last 14 days.\",\n  }}\n  toolbar={<ToolbarControls />}\n  filterPanel={showFilters ? <FilterEditor /> : null}\n  criteria={<CriteriaSummary />}\n  identify={(row) => ({ primary: row.name, secondary: `MRN ${row.mrn}` })}\n  arrivals={held}\n  onAdmitArrivals={admit}\n/>",
     "guidance": {
       "use": [
         "For any list somebody will act from — a worklist, a queue, a cohort, a results review. The coverage line is what makes it safe to act from, and it is the reason to reach for this rather than a table.",
         "With `coverage` computed from the query, not from the array. `shown` is the array; `total` is what the predicate matches, and if the source will not say, pass \"unknown\" rather than the array length again.",
         "With `derived` on every column whose values a model produced. The footnote is generated from it, so the alternative to filling it in is a page that presents a prediction as an observation.",
         "With `identify` wherever a row leads to an action. It is the line that re-states who the row is about at the point of action, which is the control the wrong-patient literature actually supports.",
-        "With `arrivals` rather than by mutating `rows` when results stream in. The component's whole claim about live data is that it does not act on it until asked."
+        "With `arrivals` rather than by mutating `rows` when results stream in. The component's whole claim about live data is that it does not act on it until asked.",
+        "Configure the built-in toolbar when the host needs saved views, search, filter and sort actions, view settings, column visibility or full-screen presentation.",
+        "Use the layout slots when the host needs a consistent place for custom toolbar controls, active criteria or a filter editor.",
+        "Keep data retrieval, predicate evaluation, authorization and saved-view persistence in the host. The grid manages presentation and interaction state, not access policy.",
+        "Configure savedViews.customViewActions to expose Rename, Duplicate and Delete actions for eligible custom views supplied through moreItems.",
+        "Supply only permitted custom view action callbacks and validate authorization again in the host before performing a mutation.",
+        "Supply only permitted search fields and return authorized results from the host search implementation.",
+        "Check the search request's AbortSignal before publishing matching rows or updating coverage. A superseded request must not overwrite newer results.",
+        "Implement search.onClear to restore the unsearched rows and their corresponding coverage.",
+        "Mark eligible columns with hideable to enable column visibility controls. Internal column visibility is not automatically persisted with saved views."
       ],
       "avoid": [
         "As a layout table. It is a grid with a keyboard model and a coverage claim; for two columns of static text a `<table>` is correct and cheaper.",
@@ -6560,14 +6816,46 @@ export const CATALOG: ComponentDoc[] = [
       {
         "label": "The table is named, and the name is not printed twice",
         "detail": "`caption` is required and rendered visually hidden; the masthead carries the same claim in larger type. A grid with no accessible name is a wall of unlabelled cells."
+      },
+      {
+        "label": "Toolbar controls are keyboard reachable",
+        "detail": "Saved views use a keyboard-navigable tab list. Toolbar buttons, menus and the Manage columns dialog support keyboard interaction and focus restoration."
+      },
+      {
+        "label": "Custom saved view actions support keyboard interaction",
+        "detail": "Custom view action menus support keyboard activation, arrow navigation, Home, End and Escape. Closing the submenu restores focus to its trigger without changing the selected view."
+      },
+      {
+        "label": "Shortcuts are scoped to the grid",
+        "detail": "F opens Filter, S opens Sort, Shift+V opens View settings, Shift+C opens Manage columns, and Ctrl or Meta+F opens Search when the corresponding action is available. Shortcuts do not intercept ordinary typing in editable controls."
+      },
+      {
+        "label": "Tooltips support pointer and keyboard interaction",
+        "detail": "Toolbar tooltips appear after a pointer delay or immediately on keyboard-visible focus. Visible tooltips are associated with their triggers using aria-describedby and support Escape dismissal within the grid."
+      },
+      {
+        "label": "Responsive controls retain keyboard access",
+        "detail": "Saved views and secondary toolbar actions move into overflow menus as available space decreases. Focus is restored to an available control when responsive changes remove the focused trigger."
+      },
+      {
+        "label": "Responsive layout and reflow",
+        "detail": "The table scrolls horizontally inside its own container. The masthead, held line and footnotes reflow independently. The toolbar adapts to available container width through overflow menus and compact controls. Full reflow conformance at a 320px viewport has not been established for the built-in toolbar."
+      },
+      {
+        "label": "Search feedback is announced",
+        "detail": "Search exposes pending, result, empty and error feedback. Live announcements communicate search state without requiring the reader to move focus into the results."
       }
     ],
     "limitations": [
-      "Client-side only, and it refuses past 20,000 rows rather than degrading. There is no virtualiser and no server row model yet; the ceiling is a measured number, not a placeholder, and the message says what to do instead.",
-      "One sort column. Multi-column sort is a real requirement in a worklist and is not here yet.",
-      "No column resize, reorder, pinning or grouping. Columns are typed objects precisely so a saved view can carry those later; today the caller sets width and order.",
-      "No selection model and no row expansion. A grid that owns selection also owns the bulk-action confirmation, which is ChartContextMenu's job.",
-      "Filtering is the caller's. The grid renders the predicate as a sentence and never composes one — a component that owned the filter would also own the query, and no ZoBlocks package makes a network call.",
+      "There is no virtualiser or built-in server row model. The grid refuses past its configured row ceiling rather than degrading; the host owns server paging and supplies the rows to render.",
+      "Multi-column sort ranks can be displayed, but the host owns the sort configuration and applies the requested ordering to the rows.",
+      "Column pinning, grouping and visibility are supported. The host supplies column definitions, grouping and pinning configuration; column visibility is managed within the grid.",
+      "Selection is controlled by the host. Row expansion is not provided, and destructive bulk actions remain the responsibility of the host.",
+      "Filtering remains caller-owned. Built-in Filter and Sort actions request host behavior, while the toolbar, criteria and filter-panel slots allow custom controls and editors.",
+      "Search interaction state, debouncing, cancellation and result feedback are managed by the grid. The host supplies the search implementation, permitted fields and resulting rows.",
+      "Saved views, save actions and custom view management actions are configured by the host. The grid does not provide a persistence service or enforce authorization.",
+      "Custom view Rename, Duplicate and Delete actions request host behavior. Confirmation dialogs, name validation, mutation handling and notifications remain host responsibilities.",
+      "The responsive toolbar supports compact layouts, but a dedicated phone layout is not provided.",
       "The export helper produces delimited text, not XLSX. Typed cells are the stronger answer to formula injection; the quote prefix is what is available without a writer dependency.",
       "`status` columns sort by a declared order that the caller supplies. There is no terminology binding, so a mis-declared order sorts wrongly and nothing catches it.",
       "Strings are English and not routed through @zoblocks/intl — true of every registry component today."
@@ -6580,7 +6868,9 @@ export const CATALOG: ComponentDoc[] = [
     ],
     "dependencies": [
       "clsx",
-      "tailwind-merge"
+      "tailwind-merge",
+      "lucide-react",
+      "@zoblocks/tabs"
     ],
     "install": "npx @zoblocks/cli add data-grid",
     "technicalName": "DataGrid",
@@ -6744,13 +7034,6 @@ export const CATALOG: ComponentDoc[] = [
         "evidence": "grid.css"
       },
       {
-        "wcag": "1.4.10",
-        "name": "Reflow",
-        "status": "pass",
-        "how": "The table scrolls horizontally inside its own container; the masthead, held line and footnotes reflow and never scroll sideways, so the coverage claim survives a 320px viewport.",
-        "evidence": "grid.css"
-      },
-      {
         "wcag": "2.5.8",
         "name": "Target size (minimum)",
         "status": "pass",
@@ -6759,6 +7042,20 @@ export const CATALOG: ComponentDoc[] = [
       }
     ],
     "examples": [
+      {
+        "id": "toolbar-layout",
+        "title": "Controls supplied by the host, placed by the grid",
+        "description": "The grid provides a shared place for toolbar controls, active criteria and an optional filter panel. The host supplies the content and owns its state and behavior; the grid only places and styles them above the rows.",
+        "group": "Layout",
+        "code": "<DataGrid\n  {...props}\n  toolbar={<ToolbarControls />}\n  filterPanel={showFilters ? <FilterEditor /> : null}\n  criteria={<CriteriaSummary />}\n/>"
+      },
+      {
+        "id": "built-in-toolbar",
+        "title": "Built-in toolbar with host-owned behavior",
+        "description": "Configure saved views, custom view management, search, filter and sort actions, view settings, criteria visibility and full-screen presentation through typed props. The grid owns the interaction surfaces; the host supplies authorized data, editor behavior, saved view mutations and persistence. Search results are published through rows, and onClear restores the unsearched data.",
+        "group": "Layout",
+        "code": "<DataGrid\n  {...props}\n  rows={displayedRows}\n  coverage={coverage}\n  density={density}\n  savedViews={{\n    items: [\n      { key: \"overview\", label: \"Overview\" },\n      { key: \"patients\", label: \"Patients\" },\n      { key: \"appointments\", label: \"Appointments\" },\n    ],\n    moreItems: customSavedViews,\n    selectedKey: selectedViewKey,\n    onSelectionChange: selectView,\n    customViewActions: {\n      onRename: requestRenameView,\n      onDuplicate: requestDuplicateView,\n      onDelete: requestDeleteView,\n    },\n    saveChanges: {\n      modified: viewModified,\n      canSave: canSaveViews,\n      onSave: saveView,\n      onSaveAsNew: saveAsNewView,\n      onRevert: revertView,\n    },\n  }}\n  search={{\n    placeholder: \"Search records\",\n    debounceMs: 300,\n    onSearch: async ({ query, fields, signal }) => {\n      const result = await searchRecords({\n        query,\n        fields,\n        signal,\n      });\n\n      if (signal.aborted) return {};\n\n      setDisplayedRows(result.rows);\n      return { total: result.total };\n    },\n    onClear: restoreUnsearchedRows,\n  }}\n  filter={{\n    open: filterOpen,\n    onOpen: openFilterEditor,\n  }}\n  sortAction={{\n    open: sortOpen,\n    onOpen: openSortEditor,\n  }}\n  viewSettings={{\n    onDensityChange: setDensity,\n  }}\n  criteria={<CriteriaSummary />}\n  criteriaVisibility={{\n    visible: criteriaVisible,\n    onVisibilityChange: requestCriteriaVisibility,\n  }}\n  collapsibleToolbar\n  fullScreen\n/>"
+      },
       {
         "id": "coverage",
         "title": "Coverage is arithmetic, not a footer note",
@@ -7247,6 +7544,12 @@ export const CATALOG: ComponentDoc[] = [
             "required": false
           },
           {
+            "name": "events",
+            "type": "readonly CalendarDayEvent[]",
+            "description": "Events associated with individual dates. Multiple events per date are supported.",
+            "required": false
+          },
+          {
             "name": "fluid",
             "type": "boolean",
             "description": "Fills its container rather than sitting at its natural 252px.",
@@ -7256,6 +7559,12 @@ export const CATALOG: ComponentDoc[] = [
             "name": "footer",
             "type": "React.ReactNode",
             "description": "Rendered under the grid — relative-date chips, a clear action.",
+            "required": false
+          },
+          {
+            "name": "hideOutsideRange",
+            "type": "boolean",
+            "description": "Hide dates outside the inclusive min/max range.",
             "required": false
           },
           {
@@ -7370,6 +7679,18 @@ export const CATALOG: ComponentDoc[] = [
             "name": "range",
             "type": "DateRangeValue | null",
             "description": "The selected range, controlled. Only meaningful in `mode=\"range\"`.",
+            "required": false
+          },
+          {
+            "name": "recommendationVariant",
+            "type": "'icon' | 'outline' | 'fill'",
+            "description": "Visual treatment for recommended dates.",
+            "required": false
+          },
+          {
+            "name": "recommendedDates",
+            "type": "readonly CalendarDateRecommendation[]",
+            "description": "Dates recommended by the host, with an explanation for each.",
             "required": false
           },
           {
@@ -9047,6 +9368,13 @@ export const CATALOG: ComponentDoc[] = [
         "description": "Tab to the grid and move with the arrows; PageUp/PageDown change month, with Shift the year — which the legend exists to tell you. Exactly one cell is reachable by Tab, and every cell is named as its whole date plus its state: “Wednesday, 26 August 2026, 8 times available”, not “26”.",
         "group": "Calendars",
         "code": "import { Calendar, relativeDateOptions } from \"@/components/zoblocks/date-picker\";\n\nimport { plainDate, type ZbDate } from \"@/lib/zoblocks-datetime\";\n\nexport default function OneTabStopExample() {\n  // The host application supplies today's date.\n  const currentDate = new Date();\n\n  const today: ZbDate = plainDate(\n    currentDate.getFullYear(),\n    currentDate.getMonth() + 1,\n    currentDate.getDate(),\n  );\n\n  // Clinic is closed on Sundays.\n  const clinicClosed = (date: ZbDate): string | null => {\n    const weekday = new Date(date.y, date.m - 1, date.d).getDay();\n\n    return weekday === 0 ? \"Clinic is closed on Sundays\" : null;\n  };\n\n  // Demo appointment availability.\n  const openSlotCount = (date: ZbDate): number | null => {\n    if (clinicClosed(date)) {\n      return null;\n    }\n\n    return (date.d % 5) + 1;\n  };\n\n  return (\n    <div>\n      <Calendar\n        now={today}\n        defaultValue={today}\n        load={openSlotCount}\n        unavailable={clinicClosed}\n        shortcuts={relativeDateOptions(today)}\n        showCustomPreset\n        hints\n        commit=\"explicit\"\n      />\n    </div>\n  );\n}"
+      },
+      {
+        "id": "recommendations-events",
+        "title": "Recommended dates and scheduled events",
+        "description": "Recommended dates are highlighted with an outline and expose the reason, availability, and conflicts. Scheduled events are marked on their dates, with details available on interaction. A date can show both a recommendation and an event.",
+        "group": "Calendars",
+        "code": "import { useState } from \"react\";\n\nimport { Calendar } from \"@/components/zoblocks/date-picker\";\nimport { plainDate, type ZbDate } from \"@/lib/zoblocks-datetime\";\n\nexport default function RecommendationsEventsExample() {\n  const [month, setMonth] = useState({ y: 2026, m: 11 });\n  const [activeView, setActiveView] = useState<\"calendar\" | \"recommended\" | \"today\">(\"calendar\");\n\n  const today = plainDate(2026, 8, 26);\n\n  // Recommendation rules for different event types.\n  const recommendationConfig = {\n    procedure_follow_up: {\n      minDays: 7,\n      maxDays: 14,\n    },\n    medication_review: {\n      minDays: 14,\n      maxDays: 30,\n    },\n    lab_monitoring: {\n      minDays: 7,\n      maxDays: 30,\n    },\n  } as const;\n\n  // Mock backend event. In production, this information comes from the backend.\n  const backendEvent: {\n    type: keyof typeof recommendationConfig;\n    name: string;\n    procedureDate: ZbDate;\n  } = {\n    type: \"procedure_follow_up\",\n    name: \"Follow-up\",\n    procedureDate: plainDate(2026, 11, 18),\n  };\n\n  const currentRecommendation = recommendationConfig[backendEvent.type];\n\n  // Calculate recommended dates from the procedure date.\n  const addDays = (date: ZbDate, days: number): ZbDate => {\n    const result = new Date(date.y, date.m - 1, date.d + days);\n\n    return plainDate(result.getFullYear(), result.getMonth() + 1, result.getDate());\n  };\n\n  const procedureDate = backendEvent.procedureDate;\n\n  const recommendationStartDate = addDays(procedureDate, currentRecommendation.minDays);\n  const recommendationEndDate = addDays(procedureDate, currentRecommendation.maxDays);\n\n  const formatProcedureDate = (date: ZbDate) => {\n    const suffix =\n      date.d % 10 === 1 && date.d !== 11\n        ? \"st\"\n        : date.d % 10 === 2 && date.d !== 12\n          ? \"nd\"\n          : date.d % 10 === 3 && date.d !== 13\n            ? \"rd\"\n            : \"th\";\n\n    const monthName = new Date(date.y, date.m - 1, 1).toLocaleString(\"en-US\", {\n      month: \"long\",\n    });\n\n    return `${date.d}${suffix} ${monthName} ${date.y}`;\n  };\n\n  const recommendedDates = [\n    {\n      date: addDays(recommendationStartDate, 2),\n      reason: \"Patient preference\",\n      availability: \"Morning appointments available\",\n    },\n    {\n      date: addDays(recommendationStartDate, 7),\n      reason: \"Best match for the care plan\",\n      availability: \"Several appointment slots available\",\n      conflicts: [\"Limited provider availability in the afternoon\"],\n    },\n  ];\n\n  const events = [\n    {\n      date: plainDate(2026, 11, 10),\n      title: \"Follow-up appointment\",\n      time: \"09:30 AM\",\n    },\n    {\n      date: plainDate(2026, 11, 15),\n      title: \"Care-team review\",\n      time: \"10:00 AM\",\n    },\n    {\n      date: plainDate(2026, 11, 15),\n      title: \"Medication review\",\n      time: \"02:00 PM\",\n    },\n    {\n      date: plainDate(2026, 11, 18),\n      title: \"Therapy session\",\n      time: \"11:00 AM\",\n    },\n  ];\n\n  return (\n    <div className=\"zb-dt-recommendations-demo\" data-view={activeView}>\n      <div className=\"zb-dt-recommendations-demo__toolbar\">\n        <div className=\"zb-dt-recommendations-demo__views\" role=\"group\" aria-label=\"Calendar view\">\n          <button\n            type=\"button\"\n            className=\"zb-dt-recommendations-demo__view\"\n            data-active={activeView === \"calendar\"}\n            aria-pressed={activeView === \"calendar\"}\n            onClick={() => setActiveView(\"calendar\")}\n          >\n            Calendar\n          </button>\n\n          <button\n            type=\"button\"\n            className=\"zb-dt-recommendations-demo__view\"\n            data-active={activeView === \"recommended\"}\n            aria-pressed={activeView === \"recommended\"}\n            onClick={() => {\n              setMonth({\n                y: recommendationStartDate.y,\n                m: recommendationStartDate.m,\n              });\n              setActiveView(\"recommended\");\n            }}\n          >\n            Recommended\n          </button>\n        </div>\n\n        <button\n          type=\"button\"\n          className=\"zb-dt-recommendations-demo__today\"\n          data-active={activeView === \"today\"}\n          aria-pressed={activeView === \"today\"}\n          onClick={() => {\n            setMonth({ y: today.y, m: today.m });\n            setActiveView(\"today\");\n          }}\n        >\n          Today\n        </button>\n      </div>\n\n      {activeView === \"recommended\" && (\n        <div className=\"zb-dt-recommendations-demo__message\">\n          {backendEvent.name} is recommended {currentRecommendation.minDays}–\n          {currentRecommendation.maxDays} days after the procedure date on{\" \"}\n          {formatProcedureDate(procedureDate)}.\n        </div>\n      )}\n\n      <Calendar\n        now={today}\n        defaultValue={procedureDate}\n        month={month}\n        months={\n          activeView === \"recommended\" &&\n          (recommendationStartDate.m !== recommendationEndDate.m ||\n            recommendationStartDate.y !== recommendationEndDate.y)\n            ? 2\n            : 1\n        }\n        onMonthChange={setMonth}\n        min={activeView === \"recommended\" ? recommendationStartDate : undefined}\n        max={activeView === \"recommended\" ? recommendationEndDate : undefined}\n        hideOutsideRange={activeView === \"recommended\"}\n        events={events}\n        recommendedDates={recommendedDates}\n        recommendationVariant=\"fill\"\n        unavailable={(date) =>\n          date.y === 2026 && date.m === 11 && date.d === 21 ? \"Provider unavailable\" : null\n        }\n        hints\n        commit=\"explicit\"\n      />\n    </div>\n  );\n}"
       },
       {
         "id": "multiple",

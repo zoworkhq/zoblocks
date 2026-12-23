@@ -218,7 +218,8 @@
  */
 .oxw__filters {
   position: relative;
-  z-index: 10;
+  /* Keep the host filter popover above the grid's toolbar and tooltip layers. */
+  z-index: 110;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

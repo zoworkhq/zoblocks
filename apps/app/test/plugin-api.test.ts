@@ -427,16 +427,16 @@ describe("the draft endpoint", () => {
     const { token } = await withKey(nw);
 
     /*
-     * A teal a designer would actually pick, and it fails at 2.98:1.
+     * A sky blue a designer would actually pick, and it fails at 3.96:1.
      *
-     * Not an obviously broken colour — `#0f766e` is a perfectly ordinary brand
-     * green, and the ramp derived from it puts white `text-on-accent` on a 600
+     * Not an obviously broken colour — `#0ea5e9` is a perfectly ordinary brand
+     * blue, and the ramp derived from it puts white `text-on-accent` on a 700
      * step nobody can read it against. This is the refusal the whole feature
      * exists for: seen in Figma while the choice is being made, rather than
      * after a round trip and a rejected publish.
      */
     const response = await draftRoute(
-      post("/api/v1/themes/clinical/draft", token, { anchor: "#0f766e" }),
+      post("/api/v1/themes/clinical/draft", token, { anchor: "#0ea5e9" }),
       slugParams("clinical"),
     );
 
@@ -444,7 +444,7 @@ describe("the draft endpoint", () => {
     const body = await response.json();
     expect(body.detail.length).toBeGreaterThan(0);
     expect(body.detail.join(" ")).toContain("text-on-accent on accent");
-    expect(body.detail.join(" ")).toContain("2.98:1");
+    expect(body.detail.join(" ")).toContain("3.96:1");
   });
 
   it("leaves a theme's semantic overrides alone", async () => {
@@ -672,11 +672,11 @@ describe("states the happy path does not reach", () => {
      * The plugin measures one pair locally so a designer sees a refusal while
      * choosing rather than after a round trip. If that number and this one
      * disagree, the local reading is worse than useless — it says pass where
-     * the gate says fail. `#0f766e` is the case that caught it: an ordinary
-     * brand teal whose derived accent puts white at 2.98:1.
+     * the gate says fail. `#0ea5e9` is an ordinary brand blue whose derived
+     * accent puts white at 3.96:1.
      */
     const response = await draftRoute(
-      post("/api/v1/themes/clinical/draft", token, { anchor: "#0f766e" }),
+      post("/api/v1/themes/clinical/draft", token, { anchor: "#0ea5e9" }),
       slugParams("clinical"),
     );
 
@@ -685,7 +685,7 @@ describe("states the happy path does not reach", () => {
     expect(detail).toContain("text-on-accent on accent");
 
     // The exact figure the plugin panel puts in front of the designer.
-    expect(detail).toContain("2.98:1");
+    expect(detail).toContain("3.96:1");
   });
 
   it("does not let a draft proposal touch a theme in another organisation, even by id", async () => {

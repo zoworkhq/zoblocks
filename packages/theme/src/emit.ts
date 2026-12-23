@@ -204,7 +204,7 @@ export function emitThemeCss(theme: ThemeDocument, options: EmitOptions = {}): s
       ` * ${theme.slug}@${theme.version} · ${theme.status}`,
       theme.validation
         ? ` * validated ${theme.validation.validatedAt} by validator ${theme.validation.validatorVersion}` +
-            ` · ${theme.validation.contrastPairs.checked} contrast pairs, ${theme.validation.contrastPairs.failed} failing`
+            ` · ${theme.validation.contrastPairs.checked} contrast pairs checked, ${theme.validation.contrastPairs.failed} validation problem(s)`
         : " * not validated",
       " *",
       " * Immutable. Generated — edit the theme, publish, and link the new version.",

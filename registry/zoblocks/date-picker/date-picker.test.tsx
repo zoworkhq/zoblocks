@@ -4730,3 +4730,216 @@ describe("on a phone the popover is a bottom sheet", () => {
     }
   });
 });
+
+/* ------------------------------------------------------------------ */
+/* Recommended dates, events and hidden dates                         */
+/* ------------------------------------------------------------------ */
+
+describe("a calendar that explains its dates", () => {
+  const MONTH = { y: 2026, m: 9 };
+
+  const day = (container: HTMLElement, date: string) =>
+    within(container).getByRole("gridcell", { name: new RegExp(`\\b${date}\\b`) });
+
+  /** The panel the cell points at, so the link and the text are both checked. */
+  const details = (cell: HTMLElement) => {
+    const id = cell.getAttribute("aria-describedby");
+    expect(id).toBeTruthy();
+    const panel = cell.ownerDocument.getElementById(id!)!;
+    expect(panel.getAttribute("role")).toBe("tooltip");
+    return panel;
+  };
+
+  it("says why a date is recommended, in its name and in its details", () => {
+    const { container } = render(
+      <Calendar
+        now={TODAY}
+        defaultMonth={MONTH}
+        recommendedDates={[
+          {
+            date: plainDate(2026, 9, 14),
+            reason: "Two weeks after the last visit.",
+            availability: "3 openings.",
+            conflicts: ["Staff meeting", "Room 4 closed"],
+          },
+          { date: plainDate(2026, 9, 21), reason: "Same weekday as before." },
+        ]}
+      />,
+    );
+
+    const full = day(container, "September 14, 2026");
+    expect(full.getAttribute("aria-label")).toContain(
+      ", recommended date. Two weeks after the last visit. 3 openings. " +
+        "Scheduling conflicts: Staff meeting, Room 4 closed",
+    );
+    const panel = details(full);
+    for (const text of [
+      "Why this date?",
+      "Two weeks after the last visit.",
+      "3 openings.",
+      "Staff meeting",
+      "Room 4 closed",
+    ]) {
+      expect(within(panel).getByText(text)).toBeTruthy();
+    }
+
+    // What the host left out is left out, rather than announced as empty.
+    const brief = day(container, "September 21, 2026");
+    expect(brief.getAttribute("aria-label")).toMatch(
+      /, recommended date\. Same weekday as before\.$/,
+    );
+    expect(details(brief).textContent).toBe("Why this date?Same weekday as before.");
+
+    // A day with nothing to explain points at nothing.
+    expect(day(container, "September 15, 2026").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("does not recommend a date that cannot be chosen", () => {
+    const { container } = render(
+      <Calendar
+        now={TODAY}
+        defaultMonth={MONTH}
+        unavailable={(date) => (date.d === 14 ? "Clinic closed" : null)}
+        recommendedDates={[{ date: plainDate(2026, 9, 14), reason: "Two weeks on." }]}
+      />,
+    );
+
+    const cell = day(container, "September 14, 2026");
+    expect(cell.getAttribute("aria-label")).toMatch(/unavailable, Clinic closed$/);
+    expect(cell.className).not.toContain("--recommended");
+    expect(cell.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it("draws a recommendation in the treatment asked for", () => {
+    const recommendedDates = [{ date: plainDate(2026, 9, 14), reason: "Two weeks on." }];
+    const calendar = (variant?: "outline" | "fill" | "icon") => (
+      <Calendar
+        now={TODAY}
+        defaultMonth={MONTH}
+        recommendedDates={recommendedDates}
+        recommendationVariant={variant}
+      />
+    );
+    const { container, rerender } = render(calendar());
+    const icon = () => container.querySelector(".zb-dt-cal__day-recommendation-icon");
+
+    expect(day(container, "September 14, 2026").className).toContain("--recommended-outline");
+    expect(icon()).toBeNull();
+
+    rerender(calendar("fill"));
+    expect(day(container, "September 14, 2026").className).toContain("--recommended-fill");
+    expect(icon()).toBeNull();
+
+    rerender(calendar("icon"));
+    expect(day(container, "September 14, 2026").className).toContain("--recommended-icon");
+    expect(icon()).toBeTruthy();
+  });
+
+  it("counts and lists the events on a date, with the time where there is one", () => {
+    const { container } = render(
+      <Calendar
+        now={TODAY}
+        defaultMonth={MONTH}
+        events={[
+          { date: plainDate(2026, 9, 8), title: "Group therapy", time: "9:00 AM" },
+          { date: plainDate(2026, 9, 10), title: "Care review" },
+          { date: plainDate(2026, 9, 8), title: "Chart audit" },
+        ]}
+      />,
+    );
+
+    const busy = day(container, "September 8, 2026");
+    expect(busy.getAttribute("aria-label")).toContain(
+      ", 2 scheduled events. 9:00 AM, Group therapy; Chart audit",
+    );
+    const panel = details(busy);
+    expect(within(panel).getByText("2 events scheduled")).toBeTruthy();
+    expect(within(panel).getByText("9:00 AM – Group therapy")).toBeTruthy();
+    expect(within(panel).getByText("Chart audit")).toBeTruthy();
+    expect(busy.querySelector(".zb-dt-cal__event-marker")).toBeTruthy();
+
+    const single = day(container, "September 10, 2026");
+    expect(single.getAttribute("aria-label")).toContain(", 1 scheduled event. Care review");
+    expect(within(details(single)).getByText("1 event scheduled")).toBeTruthy();
+  });
+});
+
+describe("a range of one day, and a field that cannot be changed", () => {
+  it("names a single day as the whole range, not as a start and an end", () => {
+    const { container } = render(
+      <Calendar
+        mode="range"
+        now={TODAY}
+        range={{ start: plainDate(2026, 9, 14), end: plainDate(2026, 9, 14) }}
+      />,
+    );
+    const name = within(container)
+      .getByRole("gridcell", { name: /September 14, 2026/ })
+      .getAttribute("aria-label");
+    expect(name).toContain(", the only day in the selected range");
+    expect(name).not.toMatch(/start of|end of/);
+  });
+
+  it("takes no paste into a disabled or read-only date", () => {
+    const onChange = vi.fn();
+    const { container, rerender } = render(
+      <DateField label="Date of service" now={TODAY} disabled onChange={onChange} />,
+    );
+    const paste = () =>
+      fireEvent.paste(container.querySelector('[role="group"].zb-dt-field')!, {
+        clipboardData: { getData: () => "07/18/1986" },
+      });
+    paste();
+    rerender(<DateField label="Date of service" now={TODAY} readOnly onChange={onChange} />);
+    paste();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("a calendar that hides what is out of range", () => {
+  // September 2026 starts on a Tuesday, so its six drawn weeks run from
+  // Sunday 30 August to Saturday 10 October.
+  const calendar = (props: Partial<React.ComponentProps<typeof Calendar>>) => (
+    <Calendar now={TODAY} defaultMonth={{ y: 2026, m: 9 }} {...props} />
+  );
+  const days = (container: HTMLElement) =>
+    [...container.querySelectorAll(".zb-dt-cal__day")].map((cell) => cell.firstChild?.textContent);
+  // The weekday header is a row too.
+  const weeks = (container: HTMLElement) => within(container).getAllByRole("row").length - 1;
+
+  it("drops whole weeks outside the bounds, and blanks the days beside them", () => {
+    const { container } = render(
+      calendar({
+        hideOutsideRange: true,
+        min: plainDate(2026, 9, 9),
+        max: plainDate(2026, 9, 17),
+      }),
+    );
+    expect(weeks(container)).toBe(2);
+    expect(days(container)).toEqual(["9", "10", "11", "12", "13", "14", "15", "16", "17"]);
+    // The blanks keep every remaining day under its own weekday.
+    expect(container.querySelectorAll(".zb-dt-cal__blank")).toHaveLength(5);
+  });
+
+  it("works from either bound alone", () => {
+    const { container, rerender } = render(
+      calendar({ hideOutsideRange: true, min: plainDate(2026, 9, 28) }),
+    );
+    expect(weeks(container)).toBe(2);
+    expect(days(container)[0]).toBe("28");
+
+    rerender(calendar({ hideOutsideRange: true, max: plainDate(2026, 9, 7) }));
+    expect(weeks(container)).toBe(2);
+    expect(days(container).at(-1)).toBe("7");
+  });
+
+  it("hides nothing without a bound, or without being asked", () => {
+    const { container, rerender } = render(calendar({ hideOutsideRange: true }));
+    expect(weeks(container)).toBe(6);
+    expect(days(container)).toHaveLength(42);
+
+    rerender(calendar({ min: plainDate(2026, 9, 9), max: plainDate(2026, 9, 17) }));
+    expect(weeks(container)).toBe(6);
+    expect(days(container)).toHaveLength(42);
+  });
+});

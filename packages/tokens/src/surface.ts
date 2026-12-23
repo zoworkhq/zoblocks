@@ -13,7 +13,7 @@
  * change, because customers style against these names. The manifest is
  * committed so that change shows up as a reviewable diff.
  *
- * 363 tokens across 32 components:
+ * 364 tokens across 32 components:
  *
  *   switch          55
  *   tabs            44
@@ -22,7 +22,7 @@
  *   datetime        27
  *   badge           16
  *   field           14
- *   grid            13
+ *   grid            14
  *   alert           12
  *   chart           11
  *   copilot         10
@@ -2033,6 +2033,15 @@ export const TOKEN_SURFACE: readonly SurfaceEntry[] = [
     "bridgeable": true
   },
   {
+    "name": "--zb-grid-search-width",
+    "component": "grid",
+    "source": "packages/react/src/styles.css",
+    "kind": "dimension",
+    "frameworks": [],
+    "fallback": true,
+    "bridgeable": true
+  },
+  {
     "name": "--zb-grid-subtle",
     "component": "grid",
     "source": "packages/react/src/styles.css",
@@ -3933,6 +3942,7 @@ export const BRIDGEABLE: readonly string[] = [
   "--zb-grid-pad-y",
   "--zb-grid-rule",
   "--zb-grid-rule-strong",
+  "--zb-grid-search-width",
   "--zb-grid-subtle",
   "--zb-grid-sunk",
   "--zb-grid-surface",
