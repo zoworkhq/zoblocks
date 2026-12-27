@@ -175,7 +175,13 @@ export default defineComponentMeta({
     "Strings are English and not routed through @zoblocks/intl — true of every registry component today.",
   ],
 
-  related: ["chart-context-menu", "result-value", "risk-indicator", "clinical-status"],
+  related: [
+    "advanced-filter",
+    "chart-context-menu",
+    "result-value",
+    "risk-indicator",
+    "clinical-status",
+  ],
 
   dependencies: ["clsx", "tailwind-merge", "lucide-react", "@zoblocks/tabs"],
   registryDependencies: ["utils", "tokens", "grid-core"],
