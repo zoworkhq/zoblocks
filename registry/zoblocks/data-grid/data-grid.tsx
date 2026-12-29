@@ -6593,11 +6593,12 @@ export function DataGridCriteriaBar({
         setVisibleCount(chips.length);
         return;
       }
-      let used = actionsWidth + more + gap + dividerWidth;
+      let used = actionsWidth + more + gap;
       let count = 0;
       for (const width of chips) {
-        if (used + width + gap > available) break;
-        used += width + gap;
+        const nextWidth = used + width + gap + (count === 0 ? dividerWidth : 0);
+        if (nextWidth > available) break;
+        used = nextWidth;
         count++;
       }
 
@@ -6767,7 +6768,7 @@ export function DataGridCriteriaBar({
           ref={addRef}
           className="zb-grid__criteria-action"
           data-grid-criteria-add
-          aria-expanded={onDismissFilterPicker ? pickerOpen : undefined}
+          aria-expanded={pickerOpen || onDismissFilterPicker ? pickerOpen : undefined}
           aria-controls={pickerOpen ? filterPickerId : undefined}
           onClick={() => {
             if (pickerOpen) onDismissFilterPicker?.();
@@ -7003,7 +7004,63 @@ export interface DataGridCriteriaUndoEntry {
   restore: () => void;
 }
 
-/** Shows the most recent removal. The host owns the snapshot that Undo restores. */
+const criteriaUndoLimit = 3;
+
+interface QueuedCriteriaUndo {
+  id: number;
+  entry: DataGridCriteriaUndoEntry;
+}
+
+/** Keeps the three latest removals. The host supplies the undo action for each one. */
+export function useDataGridCriteriaUndo() {
+  const [entries, setEntries] = React.useState<readonly QueuedCriteriaUndo[]>([]);
+  const nextId = React.useRef(0);
+
+  const add = (entry: DataGridCriteriaUndoEntry) => {
+    const id = ++nextId.current;
+    setEntries((current) => [...current, { id, entry }].slice(-criteriaUndoLimit));
+  };
+  const dismiss = (id: number) => setEntries((current) => current.filter((item) => item.id !== id));
+  const clear = () => setEntries([]);
+
+  return { entries, add, dismiss, clear };
+}
+
+/** Displays undo notices until dismissed, with F8 focusing the latest available action. */
+export function DataGridCriteriaUndoStack({
+  entries,
+  onDismiss,
+}: {
+  entries: readonly QueuedCriteriaUndo[];
+  onDismiss: (id: number) => void;
+}) {
+  const stackRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    const focusUndo = (event: KeyboardEvent) => {
+      if (event.key !== "F8" || event.defaultPrevented) return;
+      const undo = Array.from(
+        stackRef.current?.querySelectorAll<HTMLButtonElement>("[data-grid-criteria-undo-action]") ??
+          [],
+      ).at(-1);
+      if (!undo) return;
+      event.preventDefault();
+      undo.focus();
+    };
+    document.addEventListener("keydown", focusUndo);
+    return () => document.removeEventListener("keydown", focusUndo);
+  }, []);
+
+  if (entries.length === 0) return null;
+  return (
+    <div ref={stackRef} className="zb-grid__criteria-undo-stack">
+      {entries.map(({ id, entry }) => (
+        <CriteriaUndoToast key={id} entry={entry} onClose={() => onDismiss(id)} />
+      ))}
+    </div>
+  );
+}
+
+/** Single undo notice for hosts that manage one removal at a time. */
 export function DataGridCriteriaUndo({
   entry,
   onClose,
@@ -7011,39 +7068,29 @@ export function DataGridCriteriaUndo({
   entry: DataGridCriteriaUndoEntry;
   onClose: () => void;
 }) {
-  const [paused, setPaused] = React.useState(false);
-  const [focused, setFocused] = React.useState(false);
-  const [restored, setRestored] = React.useState(false);
-  const undoRef = React.useRef<HTMLButtonElement>(null);
-  const closeRef = React.useRef(onClose);
+  return <DataGridCriteriaUndoStack entries={[{ id: 0, entry }]} onDismiss={onClose} />;
+}
+
+function CriteriaUndoToast({
+  entry,
+  onClose,
+}: {
+  entry: DataGridCriteriaUndoEntry;
+  onClose: () => void;
+}) {
+  const [restoredEntry, setRestoredEntry] = React.useState<DataGridCriteriaUndoEntry | null>(null);
+  const restored = restoredEntry === entry;
   const previousFocusRef = React.useRef<HTMLElement | null>(null);
-  React.useEffect(() => {
-    closeRef.current = onClose;
-  }, [onClose]);
-  React.useEffect(() => {
-    if (paused || focused) return;
-    const timer = window.setTimeout(() => closeRef.current(), 8000);
-    return () => window.clearTimeout(timer);
-  }, [entry, focused, paused, restored]);
-  React.useEffect(() => {
-    const focusUndo = (event: KeyboardEvent) => {
-      if (event.key !== "F8" || !undoRef.current) return;
-      event.preventDefault();
-      previousFocusRef.current =
-        document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      undoRef.current.focus();
-    };
-    document.addEventListener("keydown", focusUndo);
-    return () => document.removeEventListener("keydown", focusUndo);
-  }, []);
 
   return (
     <div
       className="zb-grid__criteria-undo"
-      onPointerEnter={() => setPaused(true)}
-      onPointerLeave={() => setPaused(false)}
-      onFocus={() => setFocused(true)}
-      onBlur={(event) => setFocused(event.currentTarget.contains(event.relatedTarget))}
+      onFocus={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) {
+          previousFocusRef.current =
+            event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null;
+        }
+      }}
       onKeyDown={(event) => {
         if (event.key === "Escape" && previousFocusRef.current) {
           event.preventDefault();
@@ -7055,17 +7102,26 @@ export function DataGridCriteriaUndo({
       {!restored ? (
         <button
           type="button"
-          ref={undoRef}
+          data-grid-criteria-undo-action
           onClick={() => {
             entry.restore();
             previousFocusRef.current?.focus();
-            setFocused(false);
-            setRestored(true);
+            setRestoredEntry(entry);
           }}
         >
           Undo
         </button>
       ) : null}
+      <button
+        type="button"
+        aria-label="Dismiss notification"
+        onClick={() => {
+          previousFocusRef.current?.focus();
+          onClose();
+        }}
+      >
+        <X size={16} aria-hidden="true" />
+      </button>
     </div>
   );
 }

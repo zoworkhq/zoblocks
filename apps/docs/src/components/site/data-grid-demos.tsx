@@ -19,10 +19,10 @@ import {
   DataGrid,
   DataGridCriteriaBar,
   DataGridCriteriaDiscardDialog,
-  DataGridCriteriaUndo,
+  DataGridCriteriaUndoStack,
   DataGridCriteriaWorkspace,
   type DataGridCriterion,
-  type DataGridCriteriaUndoEntry,
+  useDataGridCriteriaUndo,
   sortGridRows,
   type DataGridProps,
   type DataGridGroup,
@@ -797,10 +797,12 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   const [activeSimpleConditionId, setActiveSimpleConditionId] = React.useState<string | null>(null);
   const [statusValuePickerOpen, setStatusValuePickerOpen] = React.useState(false);
   const [filterPickerOpen, setFilterPickerOpen] = React.useState(false);
-  const [criteriaUndo, setCriteriaUndo] = React.useState<
-    (DataGridCriteriaUndoEntry & { id: number }) | null
-  >(null);
-  const criteriaUndoId = React.useRef(0);
+  const {
+    entries: criteriaUndo,
+    add: addCriteriaUndo,
+    dismiss: dismissCriteriaUndo,
+    clear: clearCriteriaUndo,
+  } = useDataGridCriteriaUndo();
   const [simpleFilterPendingClear, setSimpleFilterPendingClear] =
     React.useState<FilterCondition | null>(null);
   const [advancedPickerConditionId, setAdvancedPickerConditionId] = React.useState<string | null>(
@@ -996,7 +998,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
   const applySimpleConditions = () => {
     setCommittedSimpleConditions(draftSimpleConditions.filter(completeCriterion));
-    setCriteriaUndo(null);
+    clearCriteriaUndo();
     setSimplePickerOpen(false);
     setStatusValuePickerOpen(false);
     setActiveSimpleConditionId(null);
@@ -1006,15 +1008,16 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     if (!simpleFilterPendingClear) return;
     const removed = simpleFilterPendingClear;
     setCommittedSimpleConditions((current) => current.filter(({ id }) => id !== removed.id));
-    publishCriteriaUndo(`Filter removed: ${filterCriterionLabel(removed)}.`, () =>
-      setCommittedSimpleConditions((current) => [...current, removed]),
-    );
+    addCriteriaUndo({
+      message: `Filter removed: ${filterCriterionLabel(removed)}.`,
+      restore: () => setCommittedSimpleConditions((current) => [...current, removed]),
+    });
     closeCriteriaEditors();
   };
 
   const applyAdvancedConditions = () => {
     setCommittedAdvancedConditions([...draftAdvancedConditions]);
-    setCriteriaUndo(null);
+    clearCriteriaUndo();
 
     if (
       pendingAdvancedSimpleTransfer &&
@@ -1124,7 +1127,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   const handleApplyGroup = () => {
     handleCommitGroup(draftGroup);
     setGroupEditorOpen(false);
-    setCriteriaUndo(null);
+    clearCriteriaUndo();
   };
 
   const handleOpenRiskScreenFilter = (columnKey: string) => {
@@ -1139,7 +1142,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   const handleApplyRiskScreenFilter = () => {
     setCommittedRiskScreenValue(draftRiskScreenValue);
     setRiskScreenEditorOpen(false);
-    setCriteriaUndo(null);
+    clearCriteriaUndo();
   };
 
   const viewModified = JSON.stringify(viewConfig) !== JSON.stringify(savedBaseline);
@@ -1316,7 +1319,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
 
     closeCriteriaEditors();
     setCriteriaVisible(true);
-    setCriteriaUndo(null);
+    clearCriteriaUndo();
 
     setViewAnnouncement(`${view} view selected. Saved settings loaded.`);
     focusSelectedViewRef.current = true;
@@ -1389,7 +1392,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
   const handleApplyCriteria = () => {
     commitSort(draftSort);
     setEditorOpen(false);
-    setCriteriaUndo(null);
+    clearCriteriaUndo();
   };
 
   const handleOpenRenameView = (view: SavedViewName) => {
@@ -1809,7 +1812,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
       const clear = () => {
         onSortChange?.(null);
         commitSort([]);
-        setCriteriaUndo(null);
+        clearCriteriaUndo();
       };
       if (editorOpen) leaveCriteria(clear);
       else clear();
@@ -1838,15 +1841,11 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     const run = () => {
       onSortChange?.(next);
       commitSort([nextLabel]);
-      setCriteriaUndo(null);
+      clearCriteriaUndo();
       setSortAnnouncement(`Sorted by ${nextLabel}.`);
     };
     if (editorOpen) leaveCriteria(run);
     else run();
-  };
-
-  const publishCriteriaUndo = (message: string, restore: () => void) => {
-    setCriteriaUndo({ id: ++criteriaUndoId.current, message, restore });
   };
 
   const chips: (DataGridCriterion & {
@@ -1917,10 +1916,16 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
     if (items.length === 0) return;
     leaveCriteria(() => {
       for (const item of items) item.remove();
+      const [first] = items;
       const message =
-        items.length === 1 ? `Removed: ${items[0]?.label}.` : `${items.length} criteria cleared.`;
-      publishCriteriaUndo(message, () => {
-        for (const item of items) item.restore();
+        items.length === 1 && first
+          ? `${first.kind === "filter" ? "Filter removed" : "Removed"}: ${first.label}.`
+          : `${items.length} criteria cleared.`;
+      addCriteriaUndo({
+        message,
+        restore: () => {
+          for (const item of items) item.restore();
+        },
       });
     });
   };
@@ -2774,7 +2779,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
           onGroupChange={(nextGroup) => {
             const commit = () => {
               handleCommitGroup(nextGroup);
-              setCriteriaUndo(null);
+              clearCriteriaUndo();
             };
             if (groupEditorOpen) leaveCriteria(commit);
             else commit();
@@ -2788,7 +2793,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
               commitSort(
                 committedSort.filter((label) => getPrimarySort([label])?.key !== columnKey),
               );
-              setCriteriaUndo(null);
+              clearCriteriaUndo();
             };
             if (editorOpen) leaveCriteria(clear);
             else clear();
@@ -2815,13 +2820,7 @@ export function DataGridPlayground(props: DataGridPlaygroundProps) {
           {...rest}
         />
 
-        {criteriaUndo ? (
-          <DataGridCriteriaUndo
-            key={criteriaUndo.id}
-            entry={criteriaUndo}
-            onClose={() => setCriteriaUndo(null)}
-          />
-        ) : null}
+        <DataGridCriteriaUndoStack entries={criteriaUndo} onDismiss={dismissCriteriaUndo} />
         {criteriaExit ? (
           <DataGridCriteriaDiscardDialog
             title={criteriaExit.title}

@@ -6908,6 +6908,23 @@ export const CATALOG: ComponentDoc[] = [
         ]
       },
       {
+        "name": "DataGridCriteriaUndoStack",
+        "props": [
+          {
+            "name": "entries",
+            "type": "readonly QueuedCriteriaUndo[]",
+            "description": "",
+            "required": true
+          },
+          {
+            "name": "onDismiss",
+            "type": "(id: number) => void",
+            "description": "",
+            "required": true
+          }
+        ]
+      },
+      {
         "name": "DataGridCriteriaUndo",
         "props": [
           {

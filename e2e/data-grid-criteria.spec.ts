@@ -4,23 +4,45 @@ test.beforeEach(async ({ page }) => {
   await page.goto("/components/data-grid");
 });
 
+test("@framework keeps Add filter highlighted while its picker is open", async ({ page }) => {
+  const add = page.locator(".zb-grid__criteria-bar").getByRole("button", { name: "Add filter" });
+  const picker = page.locator(".zb-grid__criteria-picker");
+  const resting = await add.evaluate((button) => getComputedStyle(button).backgroundColor);
+  await add.hover();
+  const hovered = await add.evaluate((button) => getComputedStyle(button).backgroundColor);
+  expect(hovered).not.toBe(resting);
+
+  await add.click();
+  await expect(picker).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(add).toHaveAttribute("aria-expanded", "true");
+  await expect(add).toHaveCSS("background-color", hovered);
+
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(add).toHaveAttribute("aria-expanded", "false");
+  await expect(add).toHaveCSS("background-color", resting);
+});
+
 test("@framework keeps criteria accessible without a horizontal scrollbar", async ({ page }) => {
   const bar = page.locator(".zb-grid__criteria-bar");
   await expect(bar).toBeVisible();
 
-  // Exercise the grid’s own container width as the docs props panel does.
-  await page.addStyleTag({
-    content: ".zb-grid:has(.zb-grid__criteria-bar) { inline-size: 330px }",
-  });
-
   const row = bar.locator(".zb-grid__criteria-row").first();
   const more = bar.getByRole("button", { name: /more criteria/ });
-  await expect(more).toBeVisible();
-  await expect
-    .poll(() => row.evaluate((element) => element.scrollWidth - element.clientWidth))
-    .toBe(0);
-  await expect(bar.getByRole("button", { name: "Add filter" })).toBeVisible();
-  await expect(bar.getByRole("button", { name: "Clear all" })).toBeVisible();
+  // Exercise the grid's own container width as the docs props panel does.
+  for (const width of [220, 275, 330]) {
+    await page.addStyleTag({
+      content: `.zb-grid:has(.zb-grid__criteria-bar) { inline-size: ${width}px }`,
+    });
+    await expect(more).toHaveText(/^\+[1-9]\d*$/);
+    await expect(more).toHaveCSS("border-radius", "999px");
+    await expect
+      .poll(() => row.evaluate((element) => element.scrollWidth - element.clientWidth))
+      .toBe(0);
+    await expect(bar.getByRole("button", { name: "Add filter" })).toBeVisible();
+    await expect(bar.getByRole("button", { name: "Clear all" })).toBeVisible();
+  }
 
   await more.focus();
   await page.keyboard.press("Enter");
@@ -83,4 +105,85 @@ test("@framework applies, discards, and restores criteria against the committed 
   await expect(undo).toBeVisible();
   await undo.click();
   await expect(bar.getByRole("button", { name: "Edit Status: Inactive" })).toBeVisible();
+});
+
+test("@framework stacks three undo notices and replaces the oldest on the fourth removal", async ({
+  page,
+}) => {
+  const bar = page.locator(".zb-grid__criteria-bar");
+  const grid = page.locator(".zb-grid").filter({ has: bar });
+  await page.addStyleTag({
+    content: ".zb-grid:has(.zb-grid__criteria-bar) { inline-size: 940px }",
+  });
+  await grid.getByRole("button", { name: "View settings", exact: true }).click();
+  await grid.getByRole("menuitem", { name: /^Group/ }).press("Enter");
+  await grid.getByRole("combobox", { name: "Group field" }).selectOption("program");
+  await grid.getByRole("button", { name: "Apply", exact: true }).click();
+
+  const notices = page.locator(".zb-grid__criteria-undo");
+  await bar.getByRole("button", { name: "Remove Group: Program" }).click();
+  await bar.getByRole("button", { name: /^Remove Sort:/ }).click();
+  await bar.getByRole("button", { name: /^Remove Advanced:/ }).click();
+  await expect(notices).toHaveCount(3);
+  await bar.getByRole("button", { name: "Remove Status: Active" }).click();
+  await expect(notices.getByRole("status")).toHaveText([
+    /^Removed: Sort:/,
+    /^Removed: Advanced:/,
+    "Filter removed: Status: Active.",
+  ]);
+  await expect
+    .poll(() =>
+      notices.last().evaluate((toast) => getComputedStyle(toast, "::before").backgroundColor),
+    )
+    .toBe("rgb(153, 246, 228)");
+  await page.keyboard.press("F8");
+  await expect(notices.last().getByRole("button", { name: "Undo" })).toBeFocused();
+  await notices
+    .filter({ hasText: "Filter removed: Status: Active." })
+    .getByRole("button", { name: "Undo" })
+    .click();
+  await expect(bar.getByRole("button", { name: "Edit Status: Active" })).toBeVisible();
+  await notices
+    .filter({ hasText: "Removed: Sort:" })
+    .getByRole("button", { name: "Dismiss notification" })
+    .click();
+  await expect(notices).toHaveCount(2);
+  await expect(notices.filter({ hasText: "Removed: Advanced:" })).toBeVisible();
+});
+
+test("@framework sizes Undo notices to their message and keeps them until dismissed", async ({
+  page,
+}) => {
+  const bar = page.locator(".zb-grid__criteria-bar");
+  await page.addStyleTag({
+    content: ".zb-grid:has(.zb-grid__criteria-bar) { inline-size: 940px }",
+  });
+  await page.clock.install();
+  await bar.getByRole("button", { name: /^Remove Sort:/ }).click();
+  const sort = page.locator(".zb-grid__criteria-undo").filter({ hasText: "Removed: Sort:" });
+  await bar.getByRole("button", { name: "Clear all" }).click();
+  const cleared = page
+    .locator(".zb-grid__criteria-undo")
+    .filter({ hasText: "2 criteria cleared." });
+  await expect(sort).toBeVisible();
+  await expect(cleared).toBeVisible();
+
+  const measure = (element: Element) => {
+    const { width, right } = element.getBoundingClientRect();
+    return { width, right };
+  };
+  const longer = await sort.evaluate(measure);
+  const shorter = await cleared.evaluate(measure);
+  expect(shorter.width).toBeLessThan(longer.width);
+  expect(longer.width).toBeLessThanOrEqual(360);
+  expect(shorter.right).toBeCloseTo(longer.right);
+
+  await page.clock.fastForward(60_000);
+  await expect(sort).toBeVisible();
+  await expect(cleared).toBeVisible();
+  await sort.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(sort).toBeHidden();
+  await expect(cleared).toBeVisible();
+  await cleared.getByRole("button", { name: "Dismiss notification" }).click();
+  await expect(cleared).toBeHidden();
 });
