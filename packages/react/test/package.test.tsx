@@ -8,14 +8,15 @@
  * in a position a bundler will honour, and that the stylesheet ships.
  */
 
-import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
   BreathLoader,
+  DataGridCriteriaUndo,
   HelixLoader,
   InfusionLoader,
   PageLoader,
@@ -55,6 +56,31 @@ describe("the public barrel", () => {
 });
 
 describe("rendering through the package entry point", () => {
+  it("offers Undo again when a consumer replaces a restored criteria notice", () => {
+    const restoreFilter = vi.fn();
+    const restoreSort = vi.fn();
+    const onClose = vi.fn();
+    const view = render(
+      <DataGridCriteriaUndo
+        entry={{ message: "Filter removed.", restore: restoreFilter }}
+        onClose={onClose}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(restoreFilter).toHaveBeenCalledOnce();
+    expect(screen.getByRole("status")).toHaveTextContent("Restored.");
+
+    view.rerender(
+      <DataGridCriteriaUndo
+        entry={{ message: "Sort removed.", restore: restoreSort }}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Sort removed.");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(restoreSort).toHaveBeenCalledOnce();
+  });
+
   it.each(LOADERS)("%s renders and announces itself", (_name, Component) => {
     const view = render(<Component label="Loading results" />);
     const root = view.container.querySelector("[data-zb-loader]");
