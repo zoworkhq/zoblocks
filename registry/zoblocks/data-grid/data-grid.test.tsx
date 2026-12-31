@@ -64,6 +64,83 @@ const base = {
   rowKey: (row: CaseloadRow) => row.mrn,
 } as const;
 
+// Dedicated columns for built-in search tests.
+// Searchable fields are declared on their individual column definitions.
+const SEARCH_COLUMNS: DataGridColumn<CaseloadRow>[] = [
+  {
+    key: "name",
+    header: "Client",
+    kind: "text",
+    value: (row) => row.name,
+    search: { label: "Name" },
+  },
+  {
+    key: "mrn",
+    header: "MRN",
+    kind: "identifier",
+    value: (row) => row.mrn,
+    search: { label: "MRN" },
+  },
+  {
+    key: "program",
+    header: "Program",
+    kind: "text",
+    value: (row) => row.program,
+    search: { label: "Program" },
+  },
+  {
+    key: "risk",
+    header: "Disengagement risk",
+    kind: "number",
+    value: (row) => row.risk,
+    search: { label: "Risk", disabled: true },
+  },
+];
+
+const searchBase = {
+  ...base,
+  columns: SEARCH_COLUMNS,
+};
+
+// Custom searchable columns for scope-label tests.
+const CUSTOM_SEARCH_COLUMNS: DataGridColumn<CaseloadRow>[] = [
+  {
+    key: "client",
+    header: "Client",
+    kind: "text",
+    value: (row) => `${row.name} ${row.mrn}`,
+    search: {
+      label: "Client name and MRN",
+      shortLabel: "Client",
+    },
+  },
+  {
+    key: "provider",
+    header: "Assigned provider",
+    kind: "text",
+    value: (row) => row.clinician,
+    search: {
+      label: "Assigned provider",
+      shortLabel: "Provider",
+    },
+  },
+];
+
+const customSearchBase = {
+  ...base,
+  columns: CUSTOM_SEARCH_COLUMNS,
+};
+
+// Only one enabled searchable field, so Search Settings should be hidden.
+const SINGLE_SEARCH_COLUMNS = SEARCH_COLUMNS.filter(
+  (column) => column.key === "name" || column.key === "risk",
+);
+
+const singleSearchBase = {
+  ...base,
+  columns: SINGLE_SEARCH_COLUMNS,
+};
+
 itMeetsTheContract("DataGrid", () => <DataGrid {...base} coverage={CASELOAD_COVERAGE} />);
 
 /* ------------------------------------------------------------------ */
@@ -4141,7 +4218,7 @@ describe("built-in search", () => {
   it("opens search and focuses the input on keyboard activation", async () => {
     const user = userEvent.setup();
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
+    render(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
 
     const trigger = screen.getByRole("button", { name: "Search" });
 
@@ -4160,10 +4237,10 @@ describe("built-in search", () => {
     expect(input).toHaveAttribute("placeholder", "Search records...");
   });
 
-  it("opens search without focusing the input on mouse activation", async () => {
+  it("opens search and focuses the input on mouse activation", async () => {
     const user = userEvent.setup();
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
+    render(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
 
     await user.click(screen.getByRole("button", { name: "Search" }));
 
@@ -4172,38 +4249,35 @@ describe("built-in search", () => {
     });
 
     expect(input).toBeInTheDocument();
-    expect(input).not.toHaveFocus();
-
-    await user.click(input);
-
     expect(input).toHaveFocus();
   });
 
-  it("shows the Close Search button immediately after expansion", () => {
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
+  it("hides the clear button immediately after expansion", () => {
+    render(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
 
     const input = openSearch();
 
     expect(input).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Close Search" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear Search" })).not.toBeInTheDocument();
   });
 
-  it("closes an empty search and restores focus to the search trigger", () => {
+  it("closes an empty search when clicking outside", () => {
     const onClear = vi.fn();
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onClear })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onClear })} />,
+    );
 
     const input = openSearch();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Search" }));
+    fireEvent.pointerDown(document.body);
 
     expect(input).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Close Search" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Search" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
     expect(onClear).not.toHaveBeenCalled();
   });
 
-  it("cancels a scheduled search when closed before debounce", async () => {
+  it("keeps a scheduled search when clicking outside before debounce", async () => {
     vi.useFakeTimers();
 
     const onSearch = vi.fn(() => ({ total: 6 }));
@@ -4211,7 +4285,7 @@ describe("built-in search", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch({ onSearch, onClear })}
       />,
@@ -4219,23 +4293,24 @@ describe("built-in search", () => {
 
     const input = openSearch();
 
-    fireEvent.change(input, { target: { value: "test" } });
+    fireEvent.change(input, { target: { value: "client" } });
 
     await advanceSearchTime(150);
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Search" }));
+    fireEvent.pointerDown(document.body);
 
     await advanceSearchTime(500);
 
-    expect(onSearch).not.toHaveBeenCalled();
-    expect(onClear).toHaveBeenCalledTimes(1);
-    expect(input).not.toBeInTheDocument();
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onClear).not.toHaveBeenCalled();
+    expect(input).toBeInTheDocument();
+    expect(input).toHaveValue("client");
   });
 
   it("supports a custom search label and placeholder", () => {
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch({
           label: "Search patients",
@@ -4261,7 +4336,9 @@ describe("built-in search", () => {
       total: 6,
     }));
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
@@ -4277,7 +4354,7 @@ describe("built-in search", () => {
 
     expect(onSearch).toHaveBeenCalledWith({
       query: "test",
-      fields: [],
+      fields: ["name", "mrn", "program"],
       signal: expect.any(AbortSignal),
     });
   });
@@ -4289,7 +4366,9 @@ describe("built-in search", () => {
       total: 6,
     }));
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
@@ -4317,7 +4396,9 @@ describe("built-in search", () => {
       () => new Promise<{ total: number }>(() => {}),
     );
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
@@ -4356,7 +4437,7 @@ describe("built-in search", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch({ onSearch, onClear })}
       />,
@@ -4370,7 +4451,8 @@ describe("built-in search", () => {
 
     const request = onSearch.mock.calls[0]![0];
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Search" }));
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.keyDown(input, { key: "Escape" });
 
     expect(request.signal.aborted).toBe(true);
     expect(onClear).toHaveBeenCalledTimes(1);
@@ -4385,7 +4467,9 @@ describe("built-in search", () => {
   it("clears an active query before closing search with Escape", () => {
     const onClear = vi.fn();
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onClear })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onClear })} />,
+    );
 
     const input = openSearch();
 
@@ -4404,12 +4488,12 @@ describe("built-in search", () => {
     expect(screen.getByRole("button", { name: "Search" })).toHaveFocus();
   });
 
-  it("keeps an empty search expanded when clicking outside", () => {
+  it("closes an empty search when clicking outside", () => {
     render(
       <>
         <button type="button">Outside</button>
 
-        <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />
+        <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />
       </>,
     );
 
@@ -4417,18 +4501,16 @@ describe("built-in search", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }));
 
-    expect(input).toBeInTheDocument();
-    expect(input).toHaveValue("");
-    expect(screen.getByRole("button", { name: "Close Search" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+    expect(input).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Search" })).toBeInTheDocument();
   });
 
-  it("preserves an active query when clicking outside", () => {
+  it("keeps an active query when clicking outside", () => {
     render(
       <>
         <button type="button">Outside</button>
 
-        <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />
+        <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />
       </>,
     );
 
@@ -4440,6 +4522,7 @@ describe("built-in search", () => {
 
     expect(input).toBeInTheDocument();
     expect(input).toHaveValue("test");
+    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
   });
 });
 /* ------------------------------------------------------------------ */
@@ -4447,17 +4530,9 @@ describe("built-in search", () => {
 /* ------------------------------------------------------------------ */
 
 describe("built-in search scope", () => {
-  const fields = [
-    { key: "name", label: "Name" },
-    { key: "mrn", label: "MRN" },
-    { key: "program", label: "Program" },
-    { key: "risk", label: "Risk", disabled: true },
-  ];
-
   const createScope = (
     overrides: Partial<DataGridSearchScopeConfig> = {},
   ): DataGridSearchScopeConfig => ({
-    fields,
     selected: ["name", "mrn"],
     zeroSelectedBehavior: "block",
     onSelectionChange: vi.fn(),
@@ -4498,7 +4573,11 @@ describe("built-in search scope", () => {
 
   it("renders the configured search fields and their selection state", () => {
     render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(createScope())} />,
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(createScope())}
+      />,
     );
 
     openSearch();
@@ -4515,12 +4594,16 @@ describe("built-in search scope", () => {
     expect(within(scope).getByRole("checkbox", { name: "Risk (unavailable)" })).toBeDisabled();
   });
 
-  it("dismisses only search settings when clicking outside", () => {
+  it("closes search and settings when clicking outside with an empty query", () => {
     render(
       <>
         <button type="button">Outside</button>
 
-        <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(createScope())} />
+        <DataGrid
+          {...searchBase}
+          coverage={CASELOAD_COVERAGE}
+          search={createSearch(createScope())}
+        />
       </>,
     );
 
@@ -4530,22 +4613,28 @@ describe("built-in search scope", () => {
 
     expect(screen.getByRole("group", { name: "Search in" })).toBeInTheDocument();
 
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }));
+    fireEvent.pointerDown(document.body);
+
+    // The first click closes only the settings.
+    expect(screen.queryByRole("group", { name: "Search in" })).not.toBeInTheDocument();
+    expect(input).toBeInTheDocument();
+
+    // The second click closes the search bar.
+    fireEvent.pointerDown(document.body);
 
     expect(screen.queryByRole("group", { name: "Search in" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Search settings" })).toHaveAttribute(
-      "aria-expanded",
-      "false",
-    );
-    expect(input).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Close Search" })).toBeInTheDocument();
+    expect(input).not.toBeInTheDocument();
   });
 
   it("dismisses search settings when clicking the search input", async () => {
     const user = userEvent.setup();
 
     render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(createScope())} />,
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(createScope())}
+      />,
     );
 
     const input = openSearch();
@@ -4567,7 +4656,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(createScope({ onSelectionChange }))}
       />,
@@ -4592,7 +4681,11 @@ describe("built-in search scope", () => {
 
   it("closes search settings when the expanded search is closed", () => {
     render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(createScope())} />,
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(createScope())}
+      />,
     );
 
     const input = openSearch();
@@ -4601,11 +4694,11 @@ describe("built-in search scope", () => {
 
     expect(screen.getByRole("group", { name: "Search in" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Search" }));
+    fireEvent.pointerDown(document.body);
+    fireEvent.pointerDown(document.body);
 
     expect(screen.queryByRole("group", { name: "Search in" })).not.toBeInTheDocument();
     expect(input).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Search" })).toHaveFocus();
 
     openSearch();
 
@@ -4621,24 +4714,13 @@ describe("built-in search scope", () => {
       const [selected, setSelected] = React.useState<readonly string[]>(["client"]);
 
       const scope = createScope({
-        fields: [
-          {
-            key: "client",
-            label: "Client name and MRN",
-            shortLabel: "Client",
-          },
-          {
-            key: "provider",
-            label: "Assigned provider",
-            shortLabel: "Provider",
-          },
-        ],
         selected,
         zeroSelectedBehavior: "block",
         onSelectionChange: setSelected,
       });
-
-      return <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(scope)} />;
+      return (
+        <DataGrid {...customSearchBase} coverage={CASELOAD_COVERAGE} search={createSearch(scope)} />
+      );
     }
 
     render(<ScopedSearchGrid />);
@@ -4710,7 +4792,7 @@ describe("built-in search scope", () => {
   it("falls back to the field label when no short label is provided", () => {
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4728,7 +4810,7 @@ describe("built-in search scope", () => {
   it("excludes unavailable fields from the search scope label", () => {
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4746,7 +4828,7 @@ describe("built-in search scope", () => {
   it("renders the configured search scope description", () => {
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4767,7 +4849,11 @@ describe("built-in search scope", () => {
 
   it("exposes the current search scope through the accessible description", () => {
     render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(createScope())} />,
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(createScope())}
+      />,
     );
 
     openSearch();
@@ -4777,17 +4863,39 @@ describe("built-in search scope", () => {
     );
   });
 
+  it("does not expose search when no columns are searchable", () => {
+    render(
+      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch(createScope())} />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+  });
+
+  it("does not expose search when all searchable columns are disabled", () => {
+    const disabledColumns = SEARCH_COLUMNS.map((column) => ({
+      ...column,
+      search: column.search ? { ...column.search, disabled: true } : undefined,
+    }));
+
+    render(
+      <DataGrid
+        {...searchBase}
+        columns={disabledColumns}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(createScope())}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
+  });
+
   it("does not expose search settings when only one eligible field exists", () => {
     render(
       <DataGrid
-        {...base}
+        {...singleSearchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
-            fields: [
-              { key: "name", label: "Name" },
-              { key: "risk", label: "Risk", disabled: true },
-            ],
             selected: ["name"],
           }),
         )}
@@ -4804,7 +4912,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(createScope({ onSelectionChange }))}
       />,
@@ -4825,7 +4933,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4855,7 +4963,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4888,7 +4996,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4923,7 +5031,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4947,6 +5055,58 @@ describe("built-in search scope", () => {
     expect(onSearch.mock.calls[0]?.[0].fields).toEqual(["mrn"]);
   });
 
+  it("reruns search when defaultSelected changes under the default policy", async () => {
+    vi.useFakeTimers();
+
+    const onSearch = vi.fn<(request: DataGridSearchRequest) => { total: number }>(() => ({
+      total: 6,
+    }));
+
+    const { rerender } = render(
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(
+          createScope({
+            selected: [],
+            zeroSelectedBehavior: "default",
+            defaultSelected: ["name"],
+          }),
+          { onSearch },
+        )}
+      />,
+    );
+
+    const input = openSearch();
+
+    fireEvent.change(input, { target: { value: "test" } });
+
+    await advanceSearchTime(300);
+
+    expect(onSearch).toHaveBeenCalledTimes(1);
+    expect(onSearch.mock.calls[0]?.[0].fields).toEqual(["name"]);
+
+    rerender(
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        search={createSearch(
+          createScope({
+            selected: [],
+            zeroSelectedBehavior: "default",
+            defaultSelected: ["mrn"],
+          }),
+          { onSearch },
+        )}
+      />,
+    );
+
+    await advanceSearchTime(300);
+
+    expect(onSearch).toHaveBeenCalledTimes(2);
+    expect(onSearch.mock.calls[1]?.[0].fields).toEqual(["mrn"]);
+  });
+
   it("does not execute a search when the block policy has no eligible selection", async () => {
     vi.useFakeTimers();
 
@@ -4956,7 +5116,7 @@ describe("built-in search scope", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(
           createScope({
@@ -4993,7 +5153,7 @@ describe("built-in search scope", () => {
 
     const { rerender } = render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(scope, { onSearch })}
       />,
@@ -5010,7 +5170,7 @@ describe("built-in search scope", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch({ ...scope, selected: ["mrn"] }, { onSearch })}
       />,
@@ -5037,7 +5197,7 @@ describe("built-in search scope", () => {
 
     const { rerender } = render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch(scope, { onSearch })}
       />,
@@ -5053,7 +5213,7 @@ describe("built-in search scope", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch({ ...scope, selected: ["mrn"] }, { onSearch })}
       />,
@@ -5100,34 +5260,47 @@ describe("built-in search result states", () => {
     vi.useRealTimers();
   });
 
-  it("shows initial loading and marks the grid as busy", async () => {
+  it("shows loading only after the search debounce completes", async () => {
     vi.useFakeTimers();
 
     const onSearch = vi.fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>(
       () => new Promise<{ total: number }>(() => {}),
     );
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
     fireEvent.change(input, { target: { value: "test" } });
 
-    expect(screen.getByText("Searching Records...")).toBeInTheDocument();
+    expect(screen.queryByText("Searching Records...")).not.toBeInTheDocument();
+    expect(screen.getByRole("grid")).not.toHaveAttribute("aria-busy", "true");
+    expect(onSearch).not.toHaveBeenCalled();
 
-    expect(screen.getByRole("grid")).toHaveAttribute("aria-busy", "true");
+    await advanceSearchTime(299);
 
-    await advanceSearchTime(300);
+    expect(screen.queryByText("Searching Records...")).not.toBeInTheDocument();
+    expect(screen.getByRole("grid")).not.toHaveAttribute("aria-busy", "true");
+    expect(onSearch).not.toHaveBeenCalled();
+
+    await advanceSearchTime(1);
 
     expect(onSearch).toHaveBeenCalledTimes(1);
-
     expect(screen.getByText("Searching Records...")).toBeInTheDocument();
+    expect(screen.getByRole("grid")).toHaveAttribute("aria-busy", "true");
   });
 
-  it("suppresses unsearched records and unknown coverage during initial loading", () => {
+  it("keeps existing rows during debounce and suppresses them when search starts", async () => {
     vi.useFakeTimers();
+    const onSearch = vi.fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>(
+      () => new Promise<{ total: number }>(() => {}),
+    );
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const grid = screen.getByRole("grid");
 
@@ -5137,8 +5310,16 @@ describe("built-in search result states", () => {
 
     fireEvent.change(input, { target: { value: "test" } });
 
-    expect(grid).toHaveAttribute("aria-rowcount", "-1");
+    // Existing authorized rows remain visible during debounce.
+    expect(within(grid).getAllByRole("gridcell").length).toBeGreaterThan(1);
+    expect(grid).not.toHaveAttribute("aria-busy", "true");
 
+    await advanceSearchTime(300);
+
+    expect(onSearch).toHaveBeenCalledTimes(1);
+
+    // Once search starts, unsearched rows are suppressed.
+    expect(grid).toHaveAttribute("aria-rowcount", "-1");
     expect(within(grid).queryAllByRole("gridcell")).toHaveLength(0);
 
     expect(
@@ -5148,12 +5329,13 @@ describe("built-in search result states", () => {
     ).toBeInTheDocument();
 
     expect(within(grid).getByText("Searching Records...")).toBeInTheDocument();
+    expect(grid).toHaveAttribute("aria-busy", "true");
   });
 
   it("clears the loading state after a successful search", async () => {
     vi.useFakeTimers();
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
+    render(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch()} />);
 
     const input = openSearch();
 
@@ -5171,7 +5353,7 @@ describe("built-in search result states", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
         search={createSearch()}
       />,
@@ -5193,7 +5375,9 @@ describe("built-in search result states", () => {
       .fn<(request: DataGridSearchRequest) => Promise<{ total: number }>>()
       .mockRejectedValue(new Error("Network unavailable"));
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
@@ -5222,7 +5406,9 @@ describe("built-in search result states", () => {
       .mockRejectedValueOnce(new Error("Network unavailable"))
       .mockResolvedValueOnce({ total: 6 });
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
@@ -5253,7 +5439,9 @@ describe("built-in search result states", () => {
       .mockResolvedValueOnce({ total: 6 })
       .mockRejectedValueOnce(new Error("Network unavailable"));
 
-    render(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />);
+    render(
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+    );
 
     const input = openSearch();
 
@@ -5286,7 +5474,7 @@ describe("built-in search result states", () => {
     });
 
     const { rerender } = render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={search} />,
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={search} />,
     );
 
     const input = openSearch();
@@ -5297,7 +5485,7 @@ describe("built-in search result states", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
         rows={[]}
         coverage={{ shown: 0, total: 0, noun: "clients" }}
         search={search}
@@ -5309,7 +5497,9 @@ describe("built-in search result states", () => {
     expect(screen.getByText("No Matching Records")).toBeInTheDocument();
 
     expect(
-      screen.getByText("Try a different search term or broaden your search."),
+      screen.getByText(
+        /No clients match “no-matching-record”. Try another spelling or clear the search\./,
+      ),
     ).toBeInTheDocument();
 
     expect(screen.getByText("0 matching clients found.")).toBeInTheDocument();
@@ -5326,7 +5516,7 @@ describe("built-in search result states", () => {
     });
 
     const { rerender } = render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={search} />,
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={search} />,
     );
 
     const input = openSearch();
@@ -5337,7 +5527,7 @@ describe("built-in search result states", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
         rows={[]}
         coverage={{ shown: 0, total: 0, noun: "clients" }}
         search={search}
@@ -5354,7 +5544,7 @@ describe("built-in search result states", () => {
     expect(input).toHaveValue("");
     expect(input).toHaveFocus();
 
-    rerender(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={search} />);
+    rerender(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={search} />);
 
     expect(screen.queryByText("No Matching Records")).not.toBeInTheDocument();
 
@@ -5415,7 +5605,7 @@ describe("built-in search request lifecycle", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
         search={createSearch({ onSearch })}
       />,
@@ -5462,7 +5652,7 @@ describe("built-in search request lifecycle", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
         search={createSearch({ onSearch })}
       />,
@@ -5507,7 +5697,7 @@ describe("built-in search request lifecycle", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
         search={createSearch({ onSearch, onClear })}
       />,
@@ -5519,7 +5709,8 @@ describe("built-in search request lifecycle", () => {
 
     await advanceSearchTime(300);
 
-    fireEvent.click(screen.getByRole("button", { name: "Close Search" }));
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.keyDown(input, { key: "Escape" });
 
     await act(async () => {
       pending.resolve({ total: 99 });
@@ -5549,10 +5740,6 @@ describe("built-in search request lifecycle", () => {
       .mockReturnValueOnce(second.promise);
 
     const scope: DataGridSearchScopeConfig = {
-      fields: [
-        { key: "name", label: "Name" },
-        { key: "mrn", label: "MRN" },
-      ],
       selected: ["name", "mrn"],
       zeroSelectedBehavior: "block",
       rerunOnSelectionChange: false,
@@ -5561,7 +5748,7 @@ describe("built-in search request lifecycle", () => {
 
     const { rerender } = render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
         search={createSearch({ scope, onSearch, onClear })}
       />,
@@ -5577,19 +5764,17 @@ describe("built-in search request lifecycle", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
+        columns={SEARCH_COLUMNS.map((column) =>
+          column.key === "mrn" && column.search
+            ? {
+                ...column,
+                search: { ...column.search, disabled: true },
+              }
+            : column,
+        )}
         coverage={{ ...CASELOAD_COVERAGE, noun: "clients" }}
-        search={createSearch({
-          onSearch,
-          onClear,
-          scope: {
-            ...scope,
-            fields: [
-              { key: "name", label: "Name" },
-              { key: "mrn", label: "MRN", disabled: true },
-            ],
-          },
-        })}
+        search={createSearch({ onSearch, onClear, scope })}
       />,
     );
 
@@ -5626,10 +5811,6 @@ describe("built-in search request lifecycle", () => {
       .mockReturnValueOnce(pending.promise);
 
     const scope: DataGridSearchScopeConfig = {
-      fields: [
-        { key: "name", label: "Name" },
-        { key: "mrn", label: "MRN" },
-      ],
       selected: ["name", "mrn"],
       zeroSelectedBehavior: "block",
       onSelectionChange: vi.fn(),
@@ -5637,7 +5818,7 @@ describe("built-in search request lifecycle", () => {
 
     const { rerender } = render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         search={createSearch({ scope, onSearch, onClear })}
       />,
@@ -5655,19 +5836,17 @@ describe("built-in search request lifecycle", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
+        columns={SEARCH_COLUMNS.map((column) =>
+          column.key === "mrn" && column.search
+            ? {
+                ...column,
+                search: { ...column.search, disabled: true },
+              }
+            : column,
+        )}
         coverage={CASELOAD_COVERAGE}
-        search={createSearch({
-          onSearch,
-          onClear,
-          scope: {
-            ...scope,
-            fields: [
-              { key: "name", label: "Name" },
-              { key: "mrn", label: "MRN", disabled: true },
-            ],
-          },
-        })}
+        search={createSearch({ onSearch, onClear, scope })}
       />,
     );
 
@@ -5707,7 +5886,12 @@ describe("built-in search request lifecycle", () => {
     };
 
     const { rerender } = render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} savedViews={savedViews} search={search} />,
+      <DataGrid
+        {...searchBase}
+        coverage={CASELOAD_COVERAGE}
+        savedViews={savedViews}
+        search={search}
+      />,
     );
 
     const input = openSearch();
@@ -5718,7 +5902,7 @@ describe("built-in search request lifecycle", () => {
 
     rerender(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         savedViews={{
           ...savedViews,
@@ -5757,7 +5941,7 @@ describe("built-in search request lifecycle", () => {
     const search = createSearch({ onSearch, onClear });
 
     const { rerender } = render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={search} />,
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={search} />,
     );
 
     const input = openSearch();
@@ -5766,7 +5950,7 @@ describe("built-in search request lifecycle", () => {
 
     await advanceSearchTime(300);
 
-    rerender(<DataGrid {...base} coverage={CASELOAD_COVERAGE} />);
+    rerender(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} />);
 
     expect(onSearch.mock.calls[0]![0].signal.aborted).toBe(true);
     expect(onClear).toHaveBeenCalledTimes(1);
@@ -5775,7 +5959,7 @@ describe("built-in search request lifecycle", () => {
 
     expect(screen.queryByRole("button", { name: "Search" })).not.toBeInTheDocument();
 
-    rerender(<DataGrid {...base} coverage={CASELOAD_COVERAGE} search={search} />);
+    rerender(<DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={search} />);
 
     expect(openSearch()).toHaveValue("");
 
@@ -5794,7 +5978,7 @@ describe("built-in search request lifecycle", () => {
     );
 
     const { unmount } = render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
     );
 
     const input = openSearch();
@@ -5820,7 +6004,7 @@ describe("built-in search request lifecycle", () => {
     }));
 
     const { unmount } = render(
-      <DataGrid {...base} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
+      <DataGrid {...searchBase} coverage={CASELOAD_COVERAGE} search={createSearch({ onSearch })} />,
     );
 
     const input = openSearch();
@@ -7143,7 +7327,7 @@ describe("built-in toolbar collapse", () => {
 
     const { container } = render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         collapsibleToolbar
         filter={{ open: false, onOpen: vi.fn() }}
@@ -7198,7 +7382,7 @@ describe("built-in toolbar collapse", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         collapsibleToolbar
         search={{
@@ -7225,7 +7409,7 @@ describe("built-in toolbar collapse", () => {
 
     render(
       <DataGrid
-        {...base}
+        {...searchBase}
         coverage={CASELOAD_COVERAGE}
         collapsibleToolbar
         search={{
@@ -7741,7 +7925,7 @@ describe("responsive toolbar", () => {
 
   function createResponsiveProps() {
     return {
-      ...base,
+      ...searchBase,
       coverage: CASELOAD_COVERAGE,
       collapsibleToolbar: true,
       fullScreen: true,
@@ -9494,7 +9678,7 @@ describe("toolbar collapse visibility and announcements", () => {
 describe("toolbar keyboard shortcuts", () => {
   function createShortcutProps() {
     return {
-      ...base,
+      ...searchBase,
       coverage: CASELOAD_COVERAGE,
       collapsibleToolbar: true,
       filter: {
@@ -10057,7 +10241,7 @@ describe("toolbar keyboard shortcuts", () => {
 describe("toolbar tooltips", () => {
   function createTooltipProps() {
     return {
-      ...base,
+      ...searchBase,
       coverage: CASELOAD_COVERAGE,
       collapsibleToolbar: true,
       fullScreen: true,

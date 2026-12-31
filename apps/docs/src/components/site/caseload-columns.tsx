@@ -78,6 +78,10 @@ const NAME: DataGridColumn<CaseloadRow> = {
   pinnable: false,
   hideable: false,
   value: (row) => row.name,
+  search: {
+    label: "Client name and MRN",
+    shortLabel: "Client",
+  },
   width: "15rem",
   cell: (row) => <Client row={row} />,
 };
@@ -196,6 +200,10 @@ const CLINICIAN: DataGridColumn<CaseloadRow> = {
   kind: "text",
   width: "8.5rem",
   value: (row) => row.clinician,
+  search: {
+    label: "Assigned provider",
+    shortLabel: "Provider",
+  },
 };
 
 /**
